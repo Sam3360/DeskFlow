@@ -52,18 +52,50 @@ export function BoardPage() {
     void load();
   }, [load, dataVersion]);
 
-  const handleMoveTask = async (taskId: string, nextStatus: TaskStatus) => {
-    // Optimistic UI update
+  const handleReorderTasks = async (
+    taskId: string,
+    nextStatus: TaskStatus,
+    orderedIds: string[]
+  ) => {
+    if (!activeWorkspaceId) return;
+    const snapshot = tasks;
+    const previousStatus = tasks.find((t) => t.id === taskId)?.status;
+    const positions = new Map(orderedIds.map((id, index) => [id, index]));
+
+    // Optimistic UI update so the card stays where it was dropped.
     setTasks((prev) =>
-      prev.map((t) => (t.id === taskId ? { ...t, status: nextStatus } : t))
+      prev.map((task) => {
+        const position = positions.get(task.id);
+        if (task.id === taskId) {
+          return {
+            ...task,
+            status: nextStatus,
+            position: position ?? task.position,
+            completedAt:
+              nextStatus === 'DONE' && task.status !== 'DONE'
+                ? new Date().toISOString()
+                : nextStatus !== 'DONE' && task.status === 'DONE'
+                ? null
+                : task.completedAt,
+          };
+        }
+        return position === undefined ? task : { ...task, position };
+      })
     );
+
     try {
-      await api.updateTask(taskId, { status: nextStatus });
-      notify('success', `Moved to ${TASK_STATUS_META[nextStatus].label}`);
+      await api.reorderTasks({
+        workspaceId: activeWorkspaceId,
+        status: nextStatus,
+        orderedIds,
+      });
+      if (previousStatus !== nextStatus) {
+        notify('success', `Moved to ${TASK_STATUS_META[nextStatus].label}`);
+      }
       bumpDataVersion();
     } catch {
+      setTasks(snapshot);
       notify('error', 'Failed to update task column');
-      void load();
     }
   };
 
@@ -150,7 +182,7 @@ export function BoardPage() {
 
       <KanbanBoard
         tasks={tasks}
-        onMoveTask={handleMoveTask}
+        onReorderTasks={handleReorderTasks}
         onAddTaskInColumn={(status) => {
           setEditingTask(null);
           setDefaultStatus(status);
