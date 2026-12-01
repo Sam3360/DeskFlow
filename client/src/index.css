@@ -1,0 +1,197 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --df-bg: #f8f9fb;
+  --df-sidebar: #ffffff;
+  --df-surface: #ffffff;
+  --df-elevated: #f1f3f7;
+  --df-hover: #eceff5;
+  --df-border: #e2e6ee;
+  --df-border-strong: #cdd3df;
+  --df-text-primary: #111318;
+  --df-text-secondary: #5a6270;
+  --df-text-muted: #848c9a;
+  --df-accent: #7463ff;
+  --df-accent-hover: #6250f5;
+  --df-accent-soft: rgba(116, 99, 255, 0.12);
+}
+
+html.dark {
+  --df-bg: #101114;
+  --df-sidebar: #15171b;
+  --df-surface: #1b1e23;
+  --df-elevated: #22262d;
+  --df-hover: #282d35;
+  --df-border: #2b3038;
+  --df-border-strong: #39404b;
+  --df-text-primary: #f1f3f5;
+  --df-text-secondary: #9299a5;
+  --df-text-muted: #68707d;
+  --df-accent: #8b7cff;
+  --df-accent-hover: #9d90ff;
+  --df-accent-soft: rgba(139, 124, 255, 0.14);
+}
+
+* {
+  border-color: var(--df-border);
+}
+
+body {
+  background-color: var(--df-bg);
+  color: var(--df-text-primary);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--df-border-strong);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--df-text-muted);
+}
+
+/* Focus rings */
+:focus-visible {
+  outline: 2px solid var(--df-accent);
+  outline-offset: 2px;
+}
+
+/* TipTap Rich Text Editor Styles */
+.deskflow-editor .ProseMirror {
+  outline: none;
+  min-height: 360px;
+  line-height: 1.68;
+  font-size: 0.95rem;
+  color: var(--df-text-primary);
+}
+
+.deskflow-editor .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--df-text-muted);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+.deskflow-editor .ProseMirror h1 {
+  font-size: 1.65rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-top: 1.25rem;
+  margin-bottom: 0.6rem;
+}
+
+.deskflow-editor .ProseMirror h2 {
+  font-size: 1.3rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin-top: 1.1rem;
+  margin-bottom: 0.5rem;
+}
+
+.deskflow-editor .ProseMirror h3 {
+  font-size: 1.08rem;
+  font-weight: 600;
+  margin-top: 0.9rem;
+  margin-bottom: 0.4rem;
+}
+
+.deskflow-editor .ProseMirror p {
+  margin-bottom: 0.6rem;
+}
+
+.deskflow-editor .ProseMirror ul {
+  list-style-type: disc;
+  padding-left: 1.4rem;
+  margin-bottom: 0.75rem;
+}
+
+.deskflow-editor .ProseMirror ol {
+  list-style-type: decimal;
+  padding-left: 1.4rem;
+  margin-bottom: 0.75rem;
+}
+
+.deskflow-editor .ProseMirror li {
+  margin-bottom: 0.25rem;
+}
+
+.deskflow-editor .ProseMirror ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 0.25rem;
+}
+
+.deskflow-editor .ProseMirror ul[data-type='taskList'] li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+}
+
+.deskflow-editor .ProseMirror ul[data-type='taskList'] li > label {
+  margin-top: 0.2rem;
+  user-select: none;
+}
+
+.deskflow-editor .ProseMirror ul[data-type='taskList'] li > label input[type='checkbox'] {
+  accent-color: var(--df-accent);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+.deskflow-editor .ProseMirror ul[data-type='taskList'] li[data-checked='true'] > div {
+  text-decoration: line-through;
+  color: var(--df-text-muted);
+}
+
+.deskflow-editor .ProseMirror a {
+  color: var(--df-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.deskflow-editor .ProseMirror pre {
+  background-color: var(--df-elevated);
+  border: 1px solid var(--df-border);
+  border-radius: 0.5rem;
+  padding: 0.85rem 1rem;
+  margin: 0.75rem 0;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-size: 0.85rem;
+  overflow-x: auto;
+}
+
+.deskflow-editor .ProseMirror code {
+  background-color: var(--df-elevated);
+  border-radius: 0.25rem;
+  padding: 0.12rem 0.35rem;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-size: 0.85em;
+}
+
+.deskflow-editor .ProseMirror pre code {
+  background: transparent;
+  padding: 0;
+}
+
+.deskflow-editor .ProseMirror blockquote {
+  border-left: 3px solid var(--df-accent);
+  padding-left: 0.9rem;
+  color: var(--df-text-secondary);
+  margin: 0.75rem 0;
+}

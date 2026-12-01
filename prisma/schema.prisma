@@ -1,0 +1,171 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model UserProfile {
+  id                  String   @id @default(cuid())
+  name                String   @default("Alex Morgan")
+  email               String   @default("alex@deskflow.local")
+  role                String   @default("Productive Creator")
+  avatarColor         String   @default("#8B7CFF")
+  theme               String   @default("dark") // dark | light | system
+  accentColor         String   @default("#8B7CFF")
+  sidebarCollapsed    Boolean  @default(false)
+  onboardingCompleted Boolean  @default(false)
+  onboardingDismissed Boolean  @default(false)
+  activeWorkspaceId   String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model Workspace {
+  id              String          @id @default(cuid())
+  name            String
+  description     String          @default("")
+  icon            String          @default("layers")
+  color           String          @default("#8B7CFF")
+  defaultTaskView String          @default("list") // list | grid | kanban
+  weekStartsOn    Int             @default(1) // 0 = Sunday, 1 = Monday
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  projects        Project[]
+  tasks           Task[]
+  noteFolders     NoteFolder[]
+  notes           Note[]
+  events          CalendarEvent[]
+  activities      ActivityLog[]
+}
+
+model Project {
+  id          String          @id @default(cuid())
+  workspaceId String
+  workspace   Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  description String          @default("")
+  color       String          @default("#8B7CFF")
+  icon        String          @default("folder")
+  status      String          @default("ACTIVE") // ACTIVE | ON_HOLD | COMPLETED | ARCHIVED
+  startDate   String?         // YYYY-MM-DD
+  targetDate  String?         // YYYY-MM-DD
+  isSample    Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  tasks       Task[]
+  notes       Note[]
+  events      CalendarEvent[]
+
+  @@index([workspaceId, status])
+}
+
+model Task {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  projectId   String?
+  project     Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  title       String
+  description String    @default("")
+  status      String    @default("TODO") // BACKLOG | TODO | IN_PROGRESS | DONE | CANCELLED
+  priority    String    @default("MEDIUM") // LOW | MEDIUM | HIGH | URGENT
+  dueDate     String?   // YYYY-MM-DD
+  dueTime     String?   // HH:mm
+  tags        String    @default("[]") // JSON string array
+  position    Int       @default(0)
+  completedAt DateTime?
+  isSample    Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  subtasks    Subtask[]
+
+  @@index([workspaceId, status])
+  @@index([workspaceId, dueDate])
+  @@index([projectId])
+}
+
+model Subtask {
+  id        String   @id @default(cuid())
+  taskId    String
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  title     String
+  completed Boolean  @default(false)
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([taskId])
+}
+
+model NoteFolder {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  color       String    @default("#8B7CFF")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  notes       Note[]
+
+  @@index([workspaceId])
+}
+
+model Note {
+  id          String      @id @default(cuid())
+  workspaceId String
+  workspace   Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  folderId    String?
+  folder      NoteFolder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  projectId   String?
+  project     Project?    @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  title       String
+  content     String      @default("{}") // TipTap JSON string
+  plainText   String      @default("")
+  tags        String      @default("[]") // JSON string array
+  pinned      Boolean     @default(false)
+  archived    Boolean     @default(false)
+  isSample    Boolean     @default(false)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([workspaceId, archived])
+  @@index([folderId])
+  @@index([projectId])
+}
+
+model CalendarEvent {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  projectId   String?
+  project     Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  title       String
+  description String    @default("")
+  date        String    // YYYY-MM-DD
+  startTime   String?   // HH:mm
+  endTime     String?   // HH:mm
+  allDay      Boolean   @default(false)
+  color       String    @default("#8B7CFF")
+  location    String    @default("")
+  isSample    Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([workspaceId, date])
+}
+
+model ActivityLog {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  entityType  String    // TASK | PROJECT | NOTE | EVENT | WORKSPACE
+  entityId    String
+  action      String    // CREATED | UPDATED | COMPLETED | REOPENED | DELETED | ARCHIVED
+  title       String
+  metadata    String    @default("{}")
+  createdAt   DateTime  @default(now())
+
+  @@index([workspaceId, createdAt])
+}

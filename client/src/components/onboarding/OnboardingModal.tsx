@@ -1,0 +1,208 @@
+import { useState } from 'react';
+import { CheckCircle2, Layers, Sparkles } from 'lucide-react';
+import { api } from '@/lib/api';
+import { useDeskflow } from '@/context/DeskflowContext';
+import { Button } from '@/components/ui/Button';
+import { Modal } from '@/components/ui/Modal';
+
+export function OnboardingModal() {
+  const {
+    profile,
+    activeWorkspaceId,
+    updateProfile,
+    refreshBootstrap,
+    bumpDataVersion,
+    notify,
+  } = useDeskflow();
+
+  const [step, setStep] = useState<'welcome' | 'setup'>('welcome');
+  const [projectName, setProjectName] = useState('');
+  const [taskTitle, setTaskTitle] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const shouldShow =
+    Boolean(profile) &&
+    !profile!.onboardingCompleted &&
+    !profile!.onboardingDismissed;
+
+  if (!shouldShow) return null;
+
+  const dismiss = async () => {
+    try {
+      await updateProfile({ onboardingDismissed: true });
+    } catch {
+      notify('error', 'Could not save onboarding state');
+    }
+  };
+
+  const handleLoadSample = async () => {
+    setBusy(true);
+    try {
+      await api.loadSampleData(activeWorkspaceId);
+      await updateProfile({ onboardingCompleted: true });
+      await refreshBootstrap();
+      bumpDataVersion();
+      notify('success', 'Sample workspace loaded! Explore Deskflow.');
+    } catch {
+      notify('error', 'Failed to load sample data');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateFirstItems = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      let createdProjectId: string | null = null;
+      if (projectName.trim()) {
+        const { project } = await api.createProject({
+          workspaceId: activeWorkspaceId,
+          name: projectName.trim(),
+        });
+        createdProjectId = project.id;
+      }
+
+      if (taskTitle.trim()) {
+        await api.createTask({
+          workspaceId: activeWorkspaceId,
+          projectId: createdProjectId,
+          title: taskTitle.trim(),
+          status: 'TODO',
+        });
+      }
+
+      await updateProfile({ onboardingCompleted: true });
+      await refreshBootstrap();
+      bumpDataVersion();
+      notify('success', 'Your workspace is ready');
+    } catch {
+      notify('error', 'Failed to initialize workspace items');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      open={shouldShow}
+      onClose={dismiss}
+      size="md"
+      hideHeader
+      title="Welcome to Deskflow"
+    >
+      <div className="p-6 space-y-5">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-accent-soft border border-accent/30 flex items-center justify-center text-accent">
+            <Layers className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-lg font-semibold text-text-primary">
+              Welcome to Deskflow
+            </h2>
+            <p className="text-xs text-text-secondary">
+              Everything in its place. Everything in flow.
+            </p>
+          </div>
+        </div>
+
+        {step === 'welcome' ? (
+          <>
+            <p className="text-sm text-text-secondary leading-relaxed">
+              Deskflow brings your tasks, projects, Kanban boards, rich-text notes,
+              calendar schedule, and productivity analytics together in one local-first
+              workspace.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={handleLoadSample}
+                disabled={busy}
+                className="p-4 rounded-xl bg-elevated/70 hover:bg-hover border border-border text-left transition-colors"
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold text-accent">
+                  <Sparkles className="w-4 h-4" />
+                  Explore with Sample Data
+                </div>
+                <p className="text-xs text-text-secondary mt-1.5 leading-relaxed">
+                  Loads realistic projects, tasks, notes, and events (removable anytime
+                  from Settings).
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStep('setup')}
+                disabled={busy}
+                className="p-4 rounded-xl bg-elevated/70 hover:bg-hover border border-border text-left transition-colors"
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
+                  <CheckCircle2 className="w-4 h-4" />
+                  Start Fresh
+                </div>
+                <p className="text-xs text-text-secondary mt-1.5 leading-relaxed">
+                  Create your first project and task right now in a clean workspace.
+                </p>
+              </button>
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <Button variant="ghost" size="sm" onClick={dismiss}>
+                Skip for now
+              </Button>
+            </div>
+          </>
+        ) : (
+          <form onSubmit={handleCreateFirstItems} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                First project (optional)
+              </label>
+              <input
+                type="text"
+                value={projectName}
+                onChange={(e) => setProjectName(e.target.value)}
+                placeholder="e.g., Personal Roadmap"
+                autoFocus
+                className="w-full h-9 px-3 rounded-lg bg-elevated border border-border text-sm text-text-primary focus:border-accent focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                First task (optional)
+              </label>
+              <input
+                type="text"
+                value={taskTitle}
+                onChange={(e) => setTaskTitle(e.target.value)}
+                placeholder="e.g., Plan weekly priorities"
+                className="w-full h-9 px-3 rounded-lg bg-elevated border border-border text-sm text-text-primary focus:border-accent focus:outline-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-between pt-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setStep('welcome')}
+              >
+                Back
+              </Button>
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="ghost" size="sm" onClick={dismiss}>
+                  Skip
+                </Button>
+                <Button type="submit" variant="primary" size="sm" loading={busy}>
+                  Launch Workspace
+                </Button>
+              </div>
+            </div>
+          </form>
+        )}
+      </div>
+    </Modal>
+  );
+}

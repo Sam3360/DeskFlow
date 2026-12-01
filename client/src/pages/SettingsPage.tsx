@@ -1,0 +1,720 @@
+import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  Database,
+  Download,
+  Monitor,
+  Moon,
+  Palette,
+  Plus,
+  Sparkles,
+  Sun,
+  Trash2,
+  Upload,
+  User,
+  Layers,
+} from 'lucide-react';
+import { backupPayloadSchema } from '@shared/schemas';
+import { todayStr } from '@shared/dates';
+import type { BackupPayload, TaskViewMode, ThemePreference } from '@shared/types';
+import { api } from '@/lib/api';
+import { ACCENT_COLORS } from '@/lib/constants';
+import { useDeskflow } from '@/context/DeskflowContext';
+import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+
+type SettingsTab = 'appearance' | 'workspace' | 'account' | 'data';
+
+export function SettingsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const {
+    profile,
+    workspaces,
+    activeWorkspace,
+    activeWorkspaceId,
+    hasSampleData,
+    updateProfile,
+    switchWorkspace,
+    refreshBootstrap,
+    bumpDataVersion,
+    notify,
+  } = useDeskflow();
+
+  const initialTab = (searchParams.get('tab') as SettingsTab) || 'appearance';
+  const [tab, setTab] = useState<SettingsTab>(
+    ['appearance', 'workspace', 'account', 'data'].includes(initialTab)
+      ? initialTab
+      : 'appearance'
+  );
+
+  // Account form state
+  const [name, setName] = useState(profile?.name ?? '');
+  const [email, setEmail] = useState(profile?.email ?? '');
+  const [role, setRole] = useState(profile?.role ?? '');
+  const [avatarColor, setAvatarColor] = useState(profile?.avatarColor ?? '#8B7CFF');
+
+  // Workspace form state
+  const [wsName, setWsName] = useState(activeWorkspace?.name ?? '');
+  const [wsDesc, setWsDesc] = useState(activeWorkspace?.description ?? '');
+  const [wsDefaultView, setWsDefaultView] = useState<TaskViewMode>(
+    activeWorkspace?.defaultTaskView ?? 'list'
+  );
+  const [wsWeekStartsOn, setWsWeekStartsOn] = useState<number>(
+    activeWorkspace?.weekStartsOn ?? 1
+  );
+  const [newWsName, setNewWsName] = useState('');
+  const [deleteWsConfirm, setDeleteWsConfirm] = useState(false);
+
+  // Data management state
+  const [clearSampleConfirm, setClearSampleConfirm] = useState(false);
+  const [pendingImport, setPendingImport] = useState<BackupPayload | null>(null);
+  const [importError, setImportError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (profile) {
+      setName(profile.name);
+      setEmail(profile.email);
+      setRole(profile.role);
+      setAvatarColor(profile.avatarColor);
+    }
+  }, [profile]);
+
+  useEffect(() => {
+    if (activeWorkspace) {
+      setWsName(activeWorkspace.name);
+      setWsDesc(activeWorkspace.description);
+      setWsDefaultView(activeWorkspace.defaultTaskView);
+      setWsWeekStartsOn(activeWorkspace.weekStartsOn);
+    }
+  }, [activeWorkspace]);
+
+  const selectTab = (next: SettingsTab) => {
+    setTab(next);
+    setSearchParams({ tab: next });
+  };
+
+  const handleSaveAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await updateProfile({ name, email, role, avatarColor });
+      notify('success', 'Profile updated');
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Failed to update profile');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveWorkspace = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeWorkspace) return;
+    setBusy(true);
+    try {
+      await api.updateWorkspace(activeWorkspace.id, {
+        name: wsName.trim(),
+        description: wsDesc.trim(),
+        defaultTaskView: wsDefaultView,
+        weekStartsOn: wsWeekStartsOn,
+      });
+      await refreshBootstrap();
+      notify('success', 'Workspace preferences saved');
+    } catch (err) {
+      notify(
+        'error',
+        err instanceof Error ? err.message : 'Failed to update workspace'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateWorkspace = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newWsName.trim()) return;
+    setBusy(true);
+    try {
+      const { workspace } = await api.createWorkspace({ name: newWsName.trim() });
+      setNewWsName('');
+      await switchWorkspace(workspace.id);
+      notify('success', `Created workspace "${workspace.name}"`);
+    } catch {
+      notify('error', 'Failed to create workspace');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteWorkspace = async () => {
+    if (!activeWorkspace) return;
+    try {
+      const res = await api.deleteWorkspace(activeWorkspace.id);
+      setDeleteWsConfirm(false);
+      if (res.fallbackWorkspaceId) {
+        await switchWorkspace(res.fallbackWorkspaceId);
+      } else {
+        await refreshBootstrap();
+      }
+      notify('success', 'Workspace deleted');
+    } catch (err) {
+      notify(
+        'error',
+        err instanceof Error ? err.message : 'Failed to delete workspace'
+      );
+    }
+  };
+
+  const handleExport = async () => {
+    setBusy(true);
+    try {
+      const payload = await api.exportData(activeWorkspaceId);
+      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `deskflow-backup-${todayStr()}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      notify('success', 'JSON backup exported');
+    } catch {
+      notify('error', 'Failed to export workspace data');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const readFileText = (file: File): Promise<string> => {
+    if (typeof file.text === 'function') {
+      return file.text();
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ''));
+      reader.onerror = () => reject(reader.error ?? new Error('Read failed'));
+      reader.readAsText(file);
+    });
+  };
+
+  const handleImportFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    setImportError('');
+    const inputEl = e.currentTarget;
+    const file = inputEl.files?.[0];
+    if (!file) return;
+
+    try {
+      const text = await readFileText(file);
+      const raw = JSON.parse(text);
+      const parsed = backupPayloadSchema.safeParse(raw);
+      if (!parsed.success) {
+        setImportError(
+          `Invalid backup format: ${parsed.error.errors[0]?.message ?? 'Schema mismatch'}`
+        );
+        return;
+      }
+      setPendingImport(parsed.data as BackupPayload);
+    } catch {
+      setImportError('Could not parse JSON file. Ensure it is a valid Deskflow backup.');
+    } finally {
+      inputEl.value = '';
+    }
+  };
+
+  const handleConfirmImport = async () => {
+    if (!pendingImport) return;
+    setBusy(true);
+    try {
+      const res = await api.importData(activeWorkspaceId, pendingImport);
+      setPendingImport(null);
+      await refreshBootstrap();
+      bumpDataVersion();
+      notify(
+        'success',
+        `Restored ${res.counts.projects} projects, ${res.counts.tasks} tasks, ${res.counts.notes} notes`
+      );
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Import failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLoadSample = async () => {
+    setBusy(true);
+    try {
+      const res = await api.loadSampleData(activeWorkspaceId);
+      await refreshBootstrap();
+      bumpDataVersion();
+      notify(
+        'info',
+        res.inserted
+          ? 'Sample workspace data added'
+          : 'Sample data is already present in this workspace'
+      );
+    } catch {
+      notify('error', 'Failed to load sample data');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleClearSample = async () => {
+    setBusy(true);
+    try {
+      await api.clearSampleData(activeWorkspaceId);
+      setClearSampleConfirm(false);
+      await refreshBootstrap();
+      bumpDataVersion();
+      notify('success', 'Sample data removed');
+    } catch {
+      notify('error', 'Failed to remove sample data');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const tabs: Array<{ id: SettingsTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+    { id: 'appearance', label: 'Appearance', icon: Palette },
+    { id: 'workspace', label: 'Workspace', icon: Layers },
+    { id: 'account', label: 'Account', icon: User },
+    { id: 'data', label: 'Data & Backup', icon: Database },
+  ];
+
+  return (
+    <div className="max-w-4xl space-y-6">
+      <div>
+        <h2 className="text-lg font-semibold text-text-primary">Settings</h2>
+        <p className="text-xs text-text-secondary">
+          Customize appearance, manage workspaces, update profile details, and export or
+          restore backups.
+        </p>
+      </div>
+
+      <div className="flex flex-wrap gap-1.5 border-b border-border pb-3">
+        {tabs.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => selectTab(id)}
+            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors ${
+              tab === id
+                ? 'bg-accent-soft text-accent'
+                : 'text-text-secondary hover:text-text-primary hover:bg-hover'
+            }`}
+          >
+            <Icon className="w-3.5 h-3.5" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* Appearance */}
+      {tab === 'appearance' && (
+        <div className="rounded-xl bg-surface border border-border p-5 space-y-6 shadow-df-sm">
+          <div>
+            <h3 className="text-sm font-semibold text-text-primary">Theme Mode</h3>
+            <p className="text-xs text-text-secondary mt-0.5">
+              Choose dark, light, or follow your operating system setting.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
+              {(
+                [
+                  { id: 'dark', label: 'Dark', icon: Moon },
+                  { id: 'light', label: 'Light', icon: Sun },
+                  { id: 'system', label: 'System', icon: Monitor },
+                ] as const
+              ).map(({ id, label, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() =>
+                    void updateProfile({ theme: id as ThemePreference })
+                  }
+                  className={`flex items-center gap-2.5 p-3.5 rounded-xl border text-xs font-medium transition-colors ${
+                    profile?.theme === id
+                      ? 'border-accent bg-accent-soft text-accent'
+                      : 'border-border bg-elevated/50 text-text-primary hover:bg-hover'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <h3 className="text-sm font-semibold text-text-primary">Accent Color</h3>
+            <p className="text-xs text-text-secondary mt-0.5">
+              Applies across highlights, active navigation, and primary actions.
+            </p>
+            <div className="flex flex-wrap gap-3 mt-3">
+              {ACCENT_COLORS.map((c) => (
+                <button
+                  key={c.hex}
+                  type="button"
+                  onClick={() => void updateProfile({ accentColor: c.hex })}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs transition-colors ${
+                    profile?.accentColor === c.hex
+                      ? 'border-accent bg-accent-soft text-text-primary font-medium'
+                      : 'border-border bg-elevated/50 text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  <span
+                    className="w-3.5 h-3.5 rounded-full"
+                    style={{ backgroundColor: c.hex }}
+                  />
+                  {c.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between pt-4 border-t border-border">
+            <div>
+              <h3 className="text-sm font-semibold text-text-primary">
+                Compact Sidebar
+              </h3>
+              <p className="text-xs text-text-secondary">
+                Collapse the navigation sidebar to icon-only mode on desktop.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              aria-label="Compact sidebar"
+              checked={profile?.sidebarCollapsed ?? false}
+              onChange={(e) =>
+                void updateProfile({ sidebarCollapsed: e.target.checked })
+              }
+              className="w-4 h-4 accent-[var(--df-accent)] cursor-pointer"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Workspace */}
+      {tab === 'workspace' && (
+        <div className="space-y-5">
+          <form
+            onSubmit={handleSaveWorkspace}
+            className="rounded-xl bg-surface border border-border p-5 space-y-4 shadow-df-sm"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-text-primary">
+                Current Workspace Preferences
+              </h3>
+              {workspaces.length > 1 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setDeleteWsConfirm(true)}
+                  className="text-rose-400 hover:bg-rose-500/10"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete Workspace
+                </Button>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                Workspace name
+              </label>
+              <input
+                type="text"
+                value={wsName}
+                onChange={(e) => setWsName(e.target.value)}
+                required
+                className="w-full h-9 px-3 rounded-lg bg-elevated border border-border text-sm text-text-primary focus:border-accent focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                Description
+              </label>
+              <input
+                type="text"
+                value={wsDesc}
+                onChange={(e) => setWsDesc(e.target.value)}
+                className="w-full h-9 px-3 rounded-lg bg-elevated border border-border text-sm text-text-primary focus:border-accent focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                  Default task view
+                </label>
+                <select
+                  value={wsDefaultView}
+                  onChange={(e) => setWsDefaultView(e.target.value as TaskViewMode)}
+                  className="w-full h-9 px-2.5 rounded-lg bg-elevated border border-border text-xs text-text-primary"
+                >
+                  <option value="list">List view</option>
+                  <option value="grid">Grid view</option>
+                  <option value="kanban">Kanban view</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                  Calendar week starts on
+                </label>
+                <select
+                  value={wsWeekStartsOn}
+                  onChange={(e) => setWsWeekStartsOn(Number(e.target.value))}
+                  className="w-full h-9 px-2.5 rounded-lg bg-elevated border border-border text-xs text-text-primary"
+                >
+                  <option value={1}>Monday</option>
+                  <option value={0}>Sunday</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <Button type="submit" variant="primary" size="sm" loading={busy}>
+                Save Workspace
+              </Button>
+            </div>
+          </form>
+
+          <form
+            onSubmit={handleCreateWorkspace}
+            className="rounded-xl bg-surface border border-border p-5 space-y-3 shadow-df-sm"
+          >
+            <h3 className="text-sm font-semibold text-text-primary">
+              Create Another Workspace
+            </h3>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={newWsName}
+                onChange={(e) => setNewWsName(e.target.value)}
+                placeholder="e.g., Client Studio or Studies"
+                className="flex-1 h-9 px-3 rounded-lg bg-elevated border border-border text-sm text-text-primary focus:border-accent focus:outline-none"
+              />
+              <Button type="submit" variant="secondary" size="sm" loading={busy}>
+                <Plus className="w-3.5 h-3.5" />
+                Create
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Account */}
+      {tab === 'account' && (
+        <form
+          onSubmit={handleSaveAccount}
+          className="rounded-xl bg-surface border border-border p-5 space-y-4 shadow-df-sm"
+        >
+          <h3 className="text-sm font-semibold text-text-primary">
+            Profile Information
+          </h3>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                Full name
+              </label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+                className="w-full h-9 px-3 rounded-lg bg-elevated border border-border text-sm text-text-primary focus:border-accent focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                Email
+              </label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                className="w-full h-9 px-3 rounded-lg bg-elevated border border-border text-sm text-text-primary focus:border-accent focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-text-secondary mb-1.5">
+              Role / Title
+            </label>
+            <input
+              type="text"
+              value={role}
+              onChange={(e) => setRole(e.target.value)}
+              className="w-full h-9 px-3 rounded-lg bg-elevated border border-border text-sm text-text-primary focus:border-accent focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-text-secondary mb-1.5">
+              Avatar color
+            </label>
+            <div className="flex gap-2">
+              {ACCENT_COLORS.map((c) => (
+                <button
+                  key={c.hex}
+                  type="button"
+                  onClick={() => setAvatarColor(c.hex)}
+                  aria-label={`Avatar color ${c.name}`}
+                  className={`w-7 h-7 rounded-full border-2 ${
+                    avatarColor === c.hex
+                      ? 'border-text-primary scale-110'
+                      : 'border-transparent'
+                  }`}
+                  style={{ backgroundColor: c.hex }}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-2">
+            <Button type="submit" variant="primary" size="sm" loading={busy}>
+              Save Profile
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {/* Data & Backup */}
+      {tab === 'data' && (
+        <div className="space-y-5">
+          {/* Export & Import */}
+          <div className="rounded-xl bg-surface border border-border p-5 space-y-4 shadow-df-sm">
+            <div>
+              <h3 className="text-sm font-semibold text-text-primary">
+                Export &amp; Restore Backup
+              </h3>
+              <p className="text-xs text-text-secondary mt-0.5">
+                Download a complete JSON snapshot of your current workspace or restore
+                from a previously exported backup.
+              </p>
+            </div>
+
+            {importError && (
+              <div className="px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-400">
+                {importError}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={handleExport}
+                loading={busy}
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export JSON Backup
+              </Button>
+
+              <label className="inline-flex items-center gap-2 h-8 px-3 rounded-md bg-elevated hover:bg-hover border border-border-strong text-xs font-medium text-text-primary cursor-pointer transition-colors">
+                <Upload className="w-3.5 h-3.5" />
+                Import JSON Backup
+                <input
+                  type="file"
+                  accept="application/json,.json"
+                  onChange={handleImportFileChange}
+                  className="sr-only"
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Sample Data Management */}
+          <div className="rounded-xl bg-surface border border-border p-5 space-y-3 shadow-df-sm">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 className="text-sm font-semibold text-text-primary">
+                  Sample Workspace Data
+                </h3>
+                <p className="text-xs text-text-secondary mt-0.5">
+                  Sample projects, tasks, notes, and events are clearly tagged and can
+                  be added or removed without affecting your personal items.
+                </p>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded text-[11px] font-medium shrink-0 ${
+                  hasSampleData
+                    ? 'bg-accent-soft text-accent'
+                    : 'bg-elevated text-text-muted'
+                }`}
+              >
+                {hasSampleData ? 'Loaded' : 'Not loaded'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {!hasSampleData && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={handleLoadSample}
+                  loading={busy}
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Load Sample Data
+                </Button>
+              )}
+              {hasSampleData && (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() => setClearSampleConfirm(true)}
+                  loading={busy}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Remove Sample Data
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={clearSampleConfirm}
+        onClose={() => setClearSampleConfirm(false)}
+        onConfirm={handleClearSample}
+        title="Remove sample data"
+        message="This will remove all sample projects, tasks, notes, and events from this workspace. Your own created data will not be touched."
+        confirmLabel="Remove Sample Data"
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingImport)}
+        onClose={() => setPendingImport(null)}
+        onConfirm={handleConfirmImport}
+        loading={busy}
+        variant="primary"
+        title="Restore workspace from backup?"
+        message={
+          pendingImport
+            ? `This will replace the current workspace "${activeWorkspace?.name}" with ${pendingImport.projects.length} projects, ${pendingImport.tasks.length} tasks, ${pendingImport.notes.length} notes, and ${pendingImport.events.length} events from the backup.`
+            : ''
+        }
+        confirmLabel="Replace & Restore"
+      />
+
+      <ConfirmDialog
+        open={deleteWsConfirm}
+        onClose={() => setDeleteWsConfirm(false)}
+        onConfirm={handleDeleteWorkspace}
+        title="Delete workspace"
+        message={`Delete "${activeWorkspace?.name}" and all projects, tasks, notes, and events inside it?`}
+        confirmLabel="Delete Workspace"
+      />
+    </div>
+  );
+}
