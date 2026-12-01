@@ -16,6 +16,11 @@ model UserProfile {
   theme               String   @default("dark") // dark | light | system
   accentColor         String   @default("#8B7CFF")
   sidebarCollapsed    Boolean  @default(false)
+  dateFormat          String   @default("MMM_D") // MMM_D | D_MMM | ISO | WEEKDAY
+  defaultTaskPriority String   @default("MEDIUM") // LOW | MEDIUM | HIGH | URGENT
+  notificationsEnabled Boolean @default(true)
+  notifyDueSoon       Boolean  @default(true)
+  notifyOverdue       Boolean  @default(true)
   onboardingCompleted Boolean  @default(false)
   onboardingDismissed Boolean  @default(false)
   activeWorkspaceId   String?
@@ -39,6 +44,7 @@ model Workspace {
   notes           Note[]
   events          CalendarEvent[]
   activities      ActivityLog[]
+  notifications   Notification[]
 }
 
 model Project {
@@ -76,6 +82,9 @@ model Task {
   dueTime     String?   // HH:mm
   tags        String    @default("[]") // JSON string array
   position    Int       @default(0)
+  recurrence  String    @default("NONE") // NONE | DAILY | WEEKLY | MONTHLY
+  seriesId    String?   // groups occurrences generated from one recurring task
+  archived    Boolean   @default(false)
   completedAt DateTime?
   isSample    Boolean   @default(false)
   createdAt   DateTime  @default(now())
@@ -84,7 +93,9 @@ model Task {
 
   @@index([workspaceId, status])
   @@index([workspaceId, dueDate])
+  @@index([workspaceId, archived])
   @@index([projectId])
+  @@index([seriesId, dueDate])
 }
 
 model Subtask {
@@ -167,5 +178,22 @@ model ActivityLog {
   metadata    String    @default("{}")
   createdAt   DateTime  @default(now())
 
+  @@index([workspaceId, createdAt])
+}
+
+model Notification {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  type        String // DUE_SOON | OVERDUE | REMINDER
+  title       String
+  message     String    @default("")
+  entityType  String    @default("TASK") // TASK | EVENT
+  entityId    String?
+  dedupeKey   String    @unique
+  read        Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+
+  @@index([workspaceId, read])
   @@index([workspaceId, createdAt])
 }
