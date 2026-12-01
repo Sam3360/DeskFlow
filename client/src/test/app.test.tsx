@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { Project, Task, UserProfile, Workspace } from '@shared/types';
 import { KanbanBoard } from '@/components/board/KanbanBoard';
 import { NotificationPanel } from '@/components/notifications/NotificationPanel';
+import { OnboardingModal } from '@/components/onboarding/OnboardingModal';
 import { CommandPaletteModal } from '@/components/search/CommandPaletteModal';
 import { TaskFormModal } from '@/components/tasks/TaskFormModal';
 import { DeskflowProvider, useDeskflow } from '@/context/DeskflowContext';
@@ -14,8 +15,8 @@ import { api } from '@/lib/api';
 
 const MOCK_PROFILE: UserProfile = {
   id: 'prof-1',
-  name: 'Alex Morgan',
-  email: 'alex@deskflow.local',
+  name: 'Test User',
+  email: 'test@example.com',
   role: 'Engineer',
   avatarColor: '#8B7CFF',
   theme: 'dark',

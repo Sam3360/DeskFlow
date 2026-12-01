@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle2, Layers, Sparkles } from 'lucide-react';
+import { CheckCircle2, Layers, Sparkles, UserRound } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useDeskflow } from '@/context/DeskflowContext';
 import { Button } from '@/components/ui/Button';
@@ -16,14 +16,18 @@ export function OnboardingModal() {
   } = useDeskflow();
 
   const [step, setStep] = useState<'welcome' | 'setup'>('welcome');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [nameError, setNameError] = useState('');
   const [projectName, setProjectName] = useState('');
   const [taskTitle, setTaskTitle] = useState('');
   const [busy, setBusy] = useState(false);
 
+  if (!profile) return null;
+
+  const needsIdentity = !profile.name.trim();
   const shouldShow =
-    Boolean(profile) &&
-    !profile!.onboardingCompleted &&
-    !profile!.onboardingDismissed;
+    needsIdentity || (!profile.onboardingCompleted && !profile.onboardingDismissed);
 
   if (!shouldShow) return null;
 
@@ -32,6 +36,32 @@ export function OnboardingModal() {
       await updateProfile({ onboardingDismissed: true });
     } catch {
       notify('error', 'Could not save onboarding state');
+    }
+  };
+
+  const handleIdentitySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setNameError('Please enter your name');
+      return;
+    }
+
+    setBusy(true);
+    setNameError('');
+    try {
+      await updateProfile({ name: trimmedName, email: email.trim() });
+      if (!profile.onboardingCompleted) {
+        setStep('welcome');
+        notify('success', `Welcome, ${trimmedName.split(/\s+/)[0]}`);
+      }
+    } catch (err) {
+      notify(
+        'error',
+        err instanceof Error ? err.message : 'Could not save your profile'
+      );
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -86,7 +116,7 @@ export function OnboardingModal() {
   return (
     <Modal
       open={shouldShow}
-      onClose={dismiss}
+      onClose={needsIdentity ? () => undefined : dismiss}
       size="md"
       hideHeader
       title="Welcome to Deskflow"
@@ -106,7 +136,75 @@ export function OnboardingModal() {
           </div>
         </div>
 
-        {step === 'welcome' ? (
+        {needsIdentity ? (
+          <form onSubmit={handleIdentitySubmit} className="space-y-4">
+            <div className="rounded-lg bg-elevated/60 border border-border px-3 py-2.5 flex items-start gap-2">
+              <UserRound className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+              <p className="text-xs text-text-secondary leading-relaxed">
+                Tell us what to call you. Your details are stored only in this local
+                Deskflow database and are never sent anywhere.
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="onboarding-name"
+                className="block text-xs font-medium text-text-secondary mb-1.5"
+              >
+                Your name
+              </label>
+              <input
+                id="onboarding-name"
+                type="text"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  if (nameError) setNameError('');
+                }}
+                placeholder="e.g., Sam"
+                maxLength={100}
+                required
+                autoFocus
+                aria-invalid={Boolean(nameError)}
+                aria-describedby={nameError ? 'onboarding-name-error' : undefined}
+                className="w-full h-9 px-3 rounded-lg bg-elevated border border-border text-sm text-text-primary focus:border-accent focus:outline-none"
+              />
+              {nameError && (
+                <p
+                  id="onboarding-name-error"
+                  role="alert"
+                  className="text-[11px] text-rose-400 mt-1"
+                >
+                  {nameError}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label
+                htmlFor="onboarding-email"
+                className="block text-xs font-medium text-text-secondary mb-1.5"
+              >
+                Email <span className="text-text-muted">(optional)</span>
+              </label>
+              <input
+                id="onboarding-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                maxLength={150}
+                className="w-full h-9 px-3 rounded-lg bg-elevated border border-border text-sm text-text-primary focus:border-accent focus:outline-none"
+              />
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <Button type="submit" variant="primary" size="sm" loading={busy}>
+                Continue
+              </Button>
+            </div>
+          </form>
+        ) : step === 'welcome' ? (
           <>
             <p className="text-sm text-text-secondary leading-relaxed">
               Deskflow brings your tasks, projects, Kanban boards, rich-text notes,

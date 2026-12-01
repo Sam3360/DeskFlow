@@ -55,7 +55,9 @@ describe('Deskflow API integration tests', () => {
 
   it('bootstraps a single-user local workspace without inserting duplicate sample data', async () => {
     const res1 = await request(app).get('/api/bootstrap').expect(200);
-    expect(res1.body.profile.name).toBeTruthy();
+    // A fresh install has no invented identity: onboarding collects it.
+    expect(res1.body.profile.name).toBe('');
+    expect(res1.body.profile.email).toBe('');
     expect(res1.body.workspaces).toHaveLength(1);
     expect(res1.body.hasSampleData).toBe(false);
     workspaceId = res1.body.activeWorkspaceId;
@@ -63,6 +65,33 @@ describe('Deskflow API integration tests', () => {
     const res2 = await request(app).get('/api/bootstrap').expect(200);
     expect(res2.body.workspaces).toHaveLength(1);
     expect(res2.body.activeWorkspaceId).toBe(workspaceId);
+  });
+
+  it('collects the profile identity on first run without seeding a placeholder user', async () => {
+    const updated = await request(app)
+      .patch('/api/profile')
+      .send({ name: 'Sam Rivera', email: 'sam@example.com' })
+      .expect(200);
+    expect(updated.body.profile.name).toBe('Sam Rivera');
+    expect(updated.body.profile.email).toBe('sam@example.com');
+
+    // Email is optional and can be cleared; invalid values are still rejected.
+    const cleared = await request(app)
+      .patch('/api/profile')
+      .send({ email: '' })
+      .expect(200);
+    expect(cleared.body.profile.email).toBe('');
+
+    const invalid = await request(app)
+      .patch('/api/profile')
+      .send({ email: 'not-an-email' })
+      .expect(400);
+    expect(invalid.body.error.code).toBe('VALIDATION_ERROR');
+
+    // Repeated bootstrap must reuse the same profile, never create another user.
+    const boot = await request(app).get('/api/bootstrap').expect(200);
+    expect(boot.body.profile.id).toBe(updated.body.profile.id);
+    expect(boot.body.profile.name).toBe('Sam Rivera');
   });
 
   it('validates inputs and returns 400 / 404 errors gracefully', async () => {
