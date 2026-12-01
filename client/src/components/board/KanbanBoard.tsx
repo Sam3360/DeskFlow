@@ -38,7 +38,12 @@ import { Badge } from '@/components/ui/Badge';
 
 interface KanbanBoardProps {
   tasks: Task[];
-  onMoveTask: (taskId: string, nextStatus: TaskStatus) => Promise<void>;
+  /** Persists a column's full order after a move (the moved task is last in its new column). */
+  onReorderTasks: (
+    taskId: string,
+    nextStatus: TaskStatus,
+    orderedIds: string[]
+  ) => Promise<void>;
   onAddTaskInColumn: (status: TaskStatus) => void;
   onEditTask: (task: Task) => void;
   onDeleteTask: (task: Task) => void;
@@ -54,7 +59,7 @@ function KanbanCard({
   task: Task;
   onEditTask: (task: Task) => void;
   onDeleteTask: (task: Task) => void;
-  onMoveTask: (taskId: string, nextStatus: TaskStatus) => Promise<void>;
+  onMoveTask: (taskId: string, nextStatus: TaskStatus) => void;
   isOverlay?: boolean;
 }) {
   const {
@@ -170,7 +175,7 @@ function KanbanCard({
         <select
           aria-label={`Move ${task.title} to column`}
           value={task.status}
-          onChange={(e) => void onMoveTask(task.id, e.target.value as TaskStatus)}
+          onChange={(e) => onMoveTask(task.id, e.target.value as TaskStatus)}
           className="h-6 px-1.5 rounded bg-elevated border border-border text-[10px] text-text-secondary hover:text-text-primary focus:border-accent focus:outline-none"
         >
           {KANBAN_COLUMNS.map((col) => (
@@ -197,7 +202,7 @@ function KanbanColumn({
   onAddTaskInColumn: (status: TaskStatus) => void;
   onEditTask: (task: Task) => void;
   onDeleteTask: (task: Task) => void;
-  onMoveTask: (taskId: string, nextStatus: TaskStatus) => Promise<void>;
+  onMoveTask: (taskId: string, nextStatus: TaskStatus) => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: `col:${status}` });
   const meta = TASK_STATUS_META[status];
@@ -258,7 +263,7 @@ function KanbanColumn({
 
 export function KanbanBoard({
   tasks,
-  onMoveTask,
+  onReorderTasks,
   onAddTaskInColumn,
   onEditTask,
   onDeleteTask,
@@ -294,6 +299,27 @@ export function KanbanBoard({
     setActiveTaskId(String(event.active.id));
   };
 
+  /**
+   * Inserts the moved task at the end of the target column and returns the
+   * resulting id order. Used by the keyboard/select path, which has no pointer
+   * position to derive an index from.
+   */
+  const moveToColumnEnd = (taskId: string, targetStatus: TaskStatus) => {
+    const moved = tasks.find((t) => t.id === taskId);
+    if (!moved) return null;
+    const orderedIds = [
+      ...grouped[targetStatus].filter((t) => t.id !== taskId).map((t) => t.id),
+      taskId,
+    ];
+    return { moved, orderedIds };
+  };
+
+  const handleKeyboardMove = (taskId: string, targetStatus: TaskStatus) => {
+    const next = moveToColumnEnd(taskId, targetStatus);
+    if (!next) return;
+    void onReorderTasks(taskId, targetStatus, next.orderedIds);
+  };
+
   const handleDragEnd = async (event: DragEndEvent) => {
     const { active, over } = event;
     setActiveTaskId(null);
@@ -303,18 +329,37 @@ export function KanbanBoard({
     if (!draggedTask) return;
 
     const overId = String(over.id);
-    let targetStatus: TaskStatus | null = null;
+    if (overId === draggedTask.id) return;
+
+    let targetStatus: TaskStatus;
+    let targetColumn: Task[];
 
     if (overId.startsWith('col:')) {
       targetStatus = overId.replace('col:', '') as TaskStatus;
+      targetColumn = grouped[targetStatus].filter((t) => t.id !== draggedTask.id);
     } else {
-      const targetTask = tasks.find((t) => t.id === overId);
-      if (targetTask) targetStatus = targetTask.status;
+      const overTask = tasks.find((t) => t.id === overId);
+      if (!overTask) return;
+      targetStatus = overTask.status;
+      targetColumn = grouped[targetStatus].filter((t) => t.id !== draggedTask.id);
+      const overIndex = targetColumn.findIndex((t) => t.id === overTask.id);
+      targetColumn.splice(overIndex === -1 ? targetColumn.length : overIndex, 0, draggedTask);
     }
 
-    if (targetStatus && targetStatus !== draggedTask.status) {
-      await onMoveTask(draggedTask.id, targetStatus);
+    if (!targetColumn.some((t) => t.id === draggedTask.id)) {
+      targetColumn.push(draggedTask);
     }
+
+    const orderedIds = targetColumn.map((t) => t.id);
+    const currentIds = grouped[targetStatus].map((t) => t.id);
+    if (
+      targetStatus === draggedTask.status &&
+      orderedIds.join('|') === currentIds.join('|')
+    ) {
+      return;
+    }
+
+    await onReorderTasks(draggedTask.id, targetStatus, orderedIds);
   };
 
   return (
@@ -333,7 +378,7 @@ export function KanbanBoard({
             onAddTaskInColumn={onAddTaskInColumn}
             onEditTask={onEditTask}
             onDeleteTask={onDeleteTask}
-            onMoveTask={onMoveTask}
+            onMoveTask={handleKeyboardMove}
           />
         ))}
       </div>
@@ -344,7 +389,7 @@ export function KanbanBoard({
             task={activeTask}
             onEditTask={onEditTask}
             onDeleteTask={onDeleteTask}
-            onMoveTask={onMoveTask}
+            onMoveTask={handleKeyboardMove}
             isOverlay
           />
         ) : null}

@@ -176,6 +176,12 @@ export const api = {
       body: JSON.stringify(data),
     }),
 
+  reorderTasks: (data: { workspaceId?: string; status: TaskStatus; orderedIds: string[] }) =>
+    request<{ tasks: Task[]; nextOccurrences: Task[] }>('/api/tasks/reorder', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
   addSubtask: (taskId: string, title: string) =>
     request<{ subtask: Subtask }>(`/api/tasks/${taskId}/subtasks`, {
       method: 'POST',

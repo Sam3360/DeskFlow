@@ -83,6 +83,15 @@ export const bulkUpdateTasksSchema = z.object({
   delete: z.boolean().optional(),
 });
 
+export const reorderTasksSchema = z.object({
+  workspaceId: z.string().min(1).optional(),
+  status: TaskStatusEnum,
+  orderedIds: z
+    .array(z.string().min(1))
+    .min(1, 'At least one task is required to reorder')
+    .max(500),
+});
+
 export const createSubtaskSchema = z.object({
   title: z.string().trim().min(1, 'Subtask title is required').max(200),
   completed: z.boolean().optional().default(false),

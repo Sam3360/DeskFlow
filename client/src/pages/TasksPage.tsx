@@ -88,8 +88,9 @@ export function TasksPage() {
           priority: priorityFilter,
           projectId: projectFilter,
           search,
-          sortBy,
-          sortDir,
+          // The board shows the user's manual order; list/grid keep the chosen sort.
+          sortBy: view === 'kanban' ? 'position' : sortBy,
+          sortDir: view === 'kanban' ? 'asc' : sortDir,
           due,
           tag: tagFilter,
           archived: quickFilter === 'ARCHIVED',
@@ -119,6 +120,7 @@ export function TasksPage() {
     search,
     sortBy,
     sortDir,
+    view,
     notify,
   ]);
 
@@ -151,12 +153,49 @@ export function TasksPage() {
     }
   };
 
-  const handleMoveTask = async (taskId: string, nextStatus: TaskStatus) => {
+  const handleKanbanReorder = async (
+    taskId: string,
+    nextStatus: TaskStatus,
+    orderedIds: string[]
+  ) => {
+    if (!activeWorkspaceId) return;
+    const snapshot = tasks;
+    const previousStatus = tasks.find((t) => t.id === taskId)?.status;
+    const positions = new Map(orderedIds.map((id, index) => [id, index]));
+
+    // Optimistic update so the card stays where it was dropped.
+    setTasks((prev) =>
+      prev.map((task) => {
+        const position = positions.get(task.id);
+        if (task.id === taskId) {
+          return {
+            ...task,
+            status: nextStatus,
+            position: position ?? task.position,
+            completedAt:
+              nextStatus === 'DONE' && task.status !== 'DONE'
+                ? new Date().toISOString()
+                : nextStatus !== 'DONE' && task.status === 'DONE'
+                ? null
+                : task.completedAt,
+          };
+        }
+        return position === undefined ? task : { ...task, position };
+      })
+    );
+
     try {
-      await api.updateTask(taskId, { status: nextStatus });
-      notify('success', `Moved to ${TASK_STATUS_META[nextStatus].label}`);
+      await api.reorderTasks({
+        workspaceId: activeWorkspaceId,
+        status: nextStatus,
+        orderedIds,
+      });
+      if (previousStatus !== nextStatus) {
+        notify('success', `Moved to ${TASK_STATUS_META[nextStatus].label}`);
+      }
       bumpDataVersion();
     } catch {
+      setTasks(snapshot);
       notify('error', 'Failed to move task');
     }
   };
@@ -473,7 +512,7 @@ export function TasksPage() {
       ) : view === 'kanban' ? (
         <KanbanBoard
           tasks={tasks}
-          onMoveTask={handleMoveTask}
+          onReorderTasks={handleKanbanReorder}
           onAddTaskInColumn={(colStatus) => {
             setEditingTask(null);
             setDefaultStatus(colStatus);

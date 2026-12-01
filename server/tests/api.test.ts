@@ -411,6 +411,96 @@ describe('Deskflow API integration tests', () => {
     expect(filtered.body.tasks[0].tags).toContain('focus');
   });
 
+  it('persists manual Kanban ordering and keeps cross-column moves consistent', async () => {
+    const boardIds: string[] = [];
+    for (const title of ['Board card A', 'Board card B', 'Board card C']) {
+      const created = await request(app)
+        .post('/api/tasks')
+        .send({ workspaceId, title, status: 'BACKLOG' })
+        .expect(201);
+      boardIds.push(created.body.task.id);
+    }
+
+    // Reorder within the column: C, A, B
+    await request(app)
+      .post('/api/tasks/reorder')
+      .send({ workspaceId, status: 'BACKLOG', orderedIds: [boardIds[2], boardIds[0], boardIds[1]] })
+      .expect(200);
+
+    const readOrder = async () => {
+      const res = await request(app)
+        .get(`/api/tasks?workspaceId=${workspaceId}&status=BACKLOG&sortBy=position&sortDir=asc`)
+        .expect(200);
+      return res.body.tasks
+        .map((t: { id: string }) => t.id)
+        .filter((id: string) => boardIds.includes(id));
+    };
+
+    expect(await readOrder()).toEqual([boardIds[2], boardIds[0], boardIds[1]]);
+
+    // Move B into DONE via the reorder endpoint: completedAt is set and it keeps its place.
+    const moved = await request(app)
+      .post('/api/tasks/reorder')
+      .send({ workspaceId, status: 'DONE', orderedIds: [boardIds[1]] })
+      .expect(200);
+    expect(moved.body.tasks[0].status).toBe('DONE');
+    expect(moved.body.tasks[0].completedAt).toBeTruthy();
+
+    const done = await request(app)
+      .get(`/api/tasks?workspaceId=${workspaceId}&status=DONE`)
+      .expect(200);
+    expect(done.body.tasks.find((t: { id: string }) => t.id === boardIds[1])).toBeTruthy();
+
+    // Order survives a fresh read (i.e. after refresh/restart).
+    expect(await readOrder()).toEqual([boardIds[2], boardIds[0]]);
+
+    // Validation: empty order, duplicates, and unknown ids are rejected clearly.
+    const empty = await request(app)
+      .post('/api/tasks/reorder')
+      .send({ workspaceId, status: 'BACKLOG', orderedIds: [] })
+      .expect(400);
+    expect(empty.body.error.code).toBe('VALIDATION_ERROR');
+
+    const duplicate = await request(app)
+      .post('/api/tasks/reorder')
+      .send({ workspaceId, status: 'BACKLOG', orderedIds: [boardIds[0], boardIds[0]] })
+      .expect(400);
+    expect(duplicate.body.error.code).toBe('INVALID_ORDER');
+
+    const unknown = await request(app)
+      .post('/api/tasks/reorder')
+      .send({ workspaceId, status: 'BACKLOG', orderedIds: ['missing-task-id'] })
+      .expect(404);
+    expect(unknown.body.error.code).toBe('TASKS_NOT_FOUND');
+
+    // A recurring card completed by dragging still schedules exactly one next occurrence.
+    const recurring = await request(app)
+      .post('/api/tasks')
+      .send({
+        workspaceId,
+        title: 'Board recurring review',
+        status: 'TODO',
+        dueDate: addDays(todayStr(), 1),
+        recurrence: 'WEEKLY',
+      })
+      .expect(201);
+
+    const completed = await request(app)
+      .post('/api/tasks/reorder')
+      .send({ workspaceId, status: 'DONE', orderedIds: [recurring.body.task.id] })
+      .expect(200);
+    expect(completed.body.nextOccurrences).toHaveLength(1);
+    expect(completed.body.nextOccurrences[0].dueDate).toBe(
+      addDays(addDays(todayStr(), 1), 7)
+    );
+
+    const repeated = await request(app)
+      .post('/api/tasks/reorder')
+      .send({ workspaceId, status: 'DONE', orderedIds: [recurring.body.task.id] })
+      .expect(200);
+    expect(repeated.body.nextOccurrences).toHaveLength(0);
+  });
+
   it('generates deduplicated in-app notifications and honours preferences', async () => {
     await request(app)
       .post('/api/tasks')

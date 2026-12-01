@@ -222,14 +222,21 @@ describe('Deskflow UI component flows', () => {
     await waitFor(() => expect(markAllSpy).toHaveBeenCalledWith('ws-1'));
   });
 
-  it('renders KanbanBoard columns and moves tasks via keyboard-accessible selector', async () => {
+  it('renders KanbanBoard columns and moves tasks with a persisted column order', async () => {
     const user = userEvent.setup();
-    const onMoveTask = vi.fn().mockResolvedValue(undefined);
+    const onReorderTasks = vi.fn().mockResolvedValue(undefined);
+    const inProgressTask: Task = {
+      ...MOCK_TASK,
+      id: 'task-2',
+      title: 'Write API tests',
+      status: 'IN_PROGRESS',
+      position: 0,
+    };
 
     render(
       <KanbanBoard
-        tasks={[MOCK_TASK]}
-        onMoveTask={onMoveTask}
+        tasks={[MOCK_TASK, inProgressTask]}
+        onReorderTasks={onReorderTasks}
         onAddTaskInColumn={vi.fn()}
         onEditTask={vi.fn()}
         onDeleteTask={vi.fn()}
@@ -246,7 +253,10 @@ describe('Deskflow UI component flows', () => {
 
     const moveSelect = screen.getByLabelText('Move Ship automated tests to column');
     await user.selectOptions(moveSelect, 'IN_PROGRESS');
-    expect(onMoveTask).toHaveBeenCalledWith('task-1', 'IN_PROGRESS');
+    expect(onReorderTasks).toHaveBeenCalledWith('task-1', 'IN_PROGRESS', [
+      'task-2',
+      'task-1',
+    ]);
   });
 
   it('switches themes and rejects invalid backup JSON in SettingsPage', async () => {

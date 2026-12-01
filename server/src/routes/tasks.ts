@@ -7,6 +7,7 @@ import {
   bulkUpdateTasksSchema,
   createSubtaskSchema,
   createTaskSchema,
+  reorderTasksSchema,
   updateSubtaskSchema,
   updateTaskSchema,
 } from '../../../shared/schemas.js';
@@ -302,6 +303,97 @@ export function createTasksRouter(client: PrismaClient) {
       });
 
       res.json({ tasks: updated.map(serializeTask) });
+    })
+  );
+
+  /**
+   * Persists manual Kanban ordering. The client sends the full ordered list of a
+   * column plus the column status, which covers both reordering inside a column
+   * and moving a card between columns. Completion side effects (completedAt,
+   * activity, next recurrence) are applied only to tasks that actually changed
+   * status, so reordering a column never fabricates progress.
+   */
+  router.post(
+    '/reorder',
+    asyncHandler(async (req, res) => {
+      const input = reorderTasksSchema.parse(req.body);
+      const workspaceId = await resolveWorkspaceId(client, input.workspaceId);
+
+      const uniqueIds = new Set(input.orderedIds);
+      if (uniqueIds.size !== input.orderedIds.length) {
+        throw new AppError(
+          400,
+          'INVALID_ORDER',
+          'Each task may appear only once in a column order'
+        );
+      }
+
+      const existing = await client.task.findMany({
+        where: { id: { in: input.orderedIds } },
+      });
+      if (existing.length !== input.orderedIds.length) {
+        throw new AppError(
+          404,
+          'TASKS_NOT_FOUND',
+          'Some tasks in this order no longer exist'
+        );
+      }
+      if (existing.some((task) => task.workspaceId !== workspaceId)) {
+        throw new AppError(
+          404,
+          'TASKS_NOT_FOUND',
+          'Some tasks in this order are not in the active workspace'
+        );
+      }
+
+      const byId = new Map(existing.map((task) => [task.id, task]));
+      const updates = input.orderedIds.map((id, index) => {
+        const task = byId.get(id)!;
+        const data: Record<string, unknown> = { position: index, status: input.status };
+        if (input.status === 'DONE' && task.status !== 'DONE') {
+          data.completedAt = new Date();
+        } else if (input.status !== 'DONE' && task.status === 'DONE') {
+          data.completedAt = null;
+        }
+        return client.task.update({ where: { id }, data });
+      });
+
+      const updated = await client.$transaction(updates);
+
+      const nextOccurrences: PrismaTask[] = [];
+      for (const task of updated) {
+        const previous = byId.get(task.id)!;
+        if (task.status === 'DONE' && previous.status !== 'DONE') {
+          await logActivity(client, {
+            workspaceId,
+            entityType: 'TASK',
+            entityId: task.id,
+            action: 'COMPLETED',
+            title: task.title,
+          });
+          if ((task.recurrence as RecurrenceRule) !== 'NONE') {
+            const next = await createNextOccurrence(
+              client,
+              task,
+              task.recurrence as RecurrenceRule
+            );
+            if (next) nextOccurrences.push(next);
+          }
+        } else if (task.status !== 'DONE' && previous.status === 'DONE') {
+          await logActivity(client, {
+            workspaceId,
+            entityType: 'TASK',
+            entityId: task.id,
+            action: 'REOPENED',
+            title: task.title,
+          });
+        }
+      }
+
+      res.json({
+        tasks: updated.map(serializeTask),
+        nextOccurrences: nextOccurrences.map(serializeTask),
+      });
     })
   );
 
