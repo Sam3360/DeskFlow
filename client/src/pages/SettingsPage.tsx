@@ -780,9 +780,12 @@ export function SettingsPage() {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                required
+                placeholder="Optional"
                 className="w-full h-9 px-3 rounded-lg bg-elevated border border-border text-sm text-text-primary focus:border-accent focus:outline-none"
               />
+              <p className="text-[11px] text-text-muted mt-1">
+                Optional and stored locally; Deskflow does not send email.
+              </p>
             </div>
           </div>
 
@@ -871,6 +874,34 @@ export function SettingsPage() {
                 />
               </label>
             </div>
+
+            <div className="pt-4 border-t border-border space-y-2.5">
+              <div className="flex items-center gap-2">
+                <FileSpreadsheet className="w-3.5 h-3.5 text-accent" />
+                <h4 className="text-xs font-semibold text-text-primary">
+                  Export CSV
+                </h4>
+              </div>
+              <p className="text-[11px] text-text-secondary">
+                Readable spreadsheet copies for each record type. The JSON backup
+                above remains the lossless format for restoring a workspace.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {(['tasks', 'projects', 'notes', 'events'] as const).map((entity) => (
+                  <Button
+                    key={entity}
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void handleExportCsv(entity)}
+                    loading={csvBusy === entity}
+                    disabled={csvBusy !== null && csvBusy !== entity}
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {CSV_ENTITY_LABELS[entity]} CSV
+                  </Button>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* Sample Data Management */}
@@ -933,20 +964,136 @@ export function SettingsPage() {
         confirmLabel="Remove Sample Data"
       />
 
-      <ConfirmDialog
+      <Modal
         open={Boolean(pendingImport)}
-        onClose={() => setPendingImport(null)}
-        onConfirm={handleConfirmImport}
-        loading={busy}
-        variant="primary"
-        title="Restore workspace from backup?"
-        message={
-          pendingImport
-            ? `This will replace the current workspace "${activeWorkspace?.name}" with ${pendingImport.projects.length} projects, ${pendingImport.tasks.length} tasks, ${pendingImport.notes.length} notes, and ${pendingImport.events.length} events from the backup.`
-            : ''
-        }
-        confirmLabel="Replace & Restore"
-      />
+        onClose={() => {
+          if (busy) return;
+          setPendingImport(null);
+          setImportPreview(null);
+          setReplaceConfirmed(false);
+        }}
+        title="Import workspace backup"
+        description="Review the preview before anything is written."
+        size="md"
+      >
+        <div className="p-5 space-y-4">
+          <div
+            className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+            role="radiogroup"
+            aria-label="Import mode"
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={importMode === 'merge'}
+              onClick={() => {
+                setImportMode('merge');
+                setReplaceConfirmed(false);
+              }}
+              className={`p-3 rounded-lg border text-left transition-colors ${
+                importMode === 'merge'
+                  ? 'border-accent bg-accent-soft/40'
+                  : 'border-border bg-elevated/40 hover:bg-hover'
+              }`}
+            >
+              <span className="block text-xs font-semibold text-text-primary">
+                Merge (recommended)
+              </span>
+              <span className="block text-[11px] text-text-secondary mt-1 leading-relaxed">
+                Add new items and keep everything already in this workspace. Exact
+                duplicates are skipped.
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="radio"
+              aria-checked={importMode === 'replace'}
+              onClick={() => setImportMode('replace')}
+              className={`p-3 rounded-lg border text-left transition-colors ${
+                importMode === 'replace'
+                  ? 'border-rose-500/50 bg-rose-500/10'
+                  : 'border-border bg-elevated/40 hover:bg-hover'
+              }`}
+            >
+              <span className="block text-xs font-semibold text-text-primary">
+                Replace everything
+              </span>
+              <span className="block text-[11px] text-text-secondary mt-1 leading-relaxed">
+                Delete the current workspace items and restore the backup exactly.
+              </span>
+            </button>
+          </div>
+
+          {!importPreview ? (
+            <p className="text-xs text-text-muted">Preparing preview…</p>
+          ) : (
+            <div className="rounded-lg bg-elevated/60 border border-border p-3 space-y-2">
+              <p className="text-xs font-medium text-text-primary">
+                {importMode === 'merge' ? 'Will add' : 'Will restore'}
+              </p>
+              <p className="text-[11px] text-text-secondary">
+                {importSummary(importPreview.wouldImport)}
+              </p>
+              {skippedTotal(importPreview.skipped) > 0 && (
+                <p className="text-[11px] text-amber-400">
+                  {skippedTotal(importPreview.skipped)} existing item(s) will be
+                  skipped as duplicates.
+                </p>
+              )}
+              {importPreview.warnings.map((warning) => (
+                <p
+                  key={warning}
+                  className="text-[11px] text-amber-400 flex items-start gap-1.5"
+                >
+                  <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
+                  {warning}
+                </p>
+              ))}
+            </div>
+          )}
+
+          {importMode === 'replace' && (
+            <label className="flex items-start gap-2 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={replaceConfirmed}
+                onChange={(e) => setReplaceConfirmed(e.target.checked)}
+                aria-label="Confirm replacing workspace data"
+                className="mt-0.5 accent-[var(--df-accent)]"
+              />
+              I understand every current task, project, note, folder, and event in
+              this workspace will be permanently replaced.
+            </label>
+          )}
+
+          <div className="flex justify-end gap-2 pt-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                setPendingImport(null);
+                setImportPreview(null);
+                setReplaceConfirmed(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant={importMode === 'replace' ? 'danger' : 'primary'}
+              size="sm"
+              onClick={() => void handleConfirmImport()}
+              loading={busy}
+              disabled={
+                !importPreview || (importMode === 'replace' && !replaceConfirmed)
+              }
+            >
+              {importMode === 'merge' ? 'Merge Backup' : 'Replace Workspace'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       <ConfirmDialog
         open={deleteWsConfirm}

@@ -142,11 +142,12 @@ export function buildImportPlan(
       item.title,
       item.dueDate
     );
-    if (seenTaskKeys.has(key)) {
+    // Replace mode restores the backup exactly; only merge deduplicates.
+    if (merge && seenTaskKeys.has(key)) {
       skipped.tasks += 1;
       return false;
     }
-    seenTaskKeys.add(key);
+    if (merge) seenTaskKeys.add(key);
     return true;
   });
 
@@ -161,11 +162,11 @@ export function buildImportPlan(
       item.folderId ? folderNameById.get(item.folderId) ?? null : null,
       item.title
     );
-    if (seenNoteKeys.has(key)) {
+    if (merge && seenNoteKeys.has(key)) {
       skipped.notes += 1;
       return false;
     }
-    seenNoteKeys.add(key);
+    if (merge) seenNoteKeys.add(key);
     return true;
   });
 
@@ -174,11 +175,11 @@ export function buildImportPlan(
       unlinkedReferences += 1;
     }
     const key = eventKey(item.title, item.date);
-    if (seenEventKeys.has(key)) {
+    if (merge && seenEventKeys.has(key)) {
       skipped.events += 1;
       return false;
     }
-    seenEventKeys.add(key);
+    if (merge) seenEventKeys.add(key);
     return true;
   });
 

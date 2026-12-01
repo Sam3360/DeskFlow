@@ -308,6 +308,83 @@ describe('Deskflow UI component flows', () => {
     ]);
   });
 
+  it('previews a backup import and merges it without replacing data', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, 'updateProfile').mockResolvedValue({ profile: MOCK_PROFILE });
+    const previewSpy = vi.spyOn(api, 'previewImport').mockResolvedValue({
+      mode: 'merge',
+      replacesExisting: false,
+      wouldImport: { projects: 1, noteFolders: 0, tasks: 2, notes: 0, events: 0 },
+      skipped: { projects: 0, noteFolders: 0, tasks: 1, notes: 0, events: 0 },
+      unlinkedReferences: 0,
+      warnings: ['1 item(s) already exist in this workspace and will be skipped.'],
+    });
+    const importSpy = vi.spyOn(api, 'importData').mockResolvedValue({
+      imported: true,
+      mode: 'merge',
+      counts: { projects: 1, noteFolders: 0, tasks: 2, notes: 0, events: 0 },
+      skipped: { projects: 0, noteFolders: 0, tasks: 1, notes: 0, events: 0 },
+      unlinkedReferences: 0,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/settings?tab=data']}>
+        <DeskflowProvider>
+          <SettingsPage />
+        </DeskflowProvider>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(screen.getByText('Export CSV')).toBeInTheDocument());
+
+    const backup = {
+      version: 1,
+      exportedAt: '2026-12-01T00:00:00.000Z',
+      app: 'deskflow',
+      profile: {
+        name: 'Test User',
+        email: '',
+        role: 'Owner',
+        avatarColor: '#8B7CFF',
+        theme: 'dark',
+        accentColor: '#8B7CFF',
+        sidebarCollapsed: false,
+      },
+      workspace: {
+        name: 'Workspace',
+        description: '',
+        icon: 'layers',
+        color: '#8B7CFF',
+        defaultTaskView: 'list',
+        weekStartsOn: 1,
+      },
+      projects: [],
+      tasks: [],
+      noteFolders: [],
+      notes: [],
+      events: [],
+    };
+    const file = new File([JSON.stringify(backup)], 'backup.json', {
+      type: 'application/json',
+    });
+    fireEvent.change(screen.getByLabelText('Import JSON Backup'), {
+      target: { files: [file] },
+    });
+
+    await waitFor(() => expect(previewSpy).toHaveBeenCalledWith('ws-1', expect.any(Object), 'merge'));
+    expect(await screen.findByText('Will add')).toBeInTheDocument();
+    expect(screen.getByText(/1 existing item\(s\) will be skipped/)).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Merge/ })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Merge Backup' }));
+    await waitFor(() =>
+      expect(importSpy).toHaveBeenCalledWith('ws-1', expect.any(Object), 'merge')
+    );
+  });
+
   it('switches themes and rejects invalid backup JSON in SettingsPage', async () => {
     const user = userEvent.setup();
     const updateProfileSpy = vi

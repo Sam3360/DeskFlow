@@ -291,8 +291,8 @@ export interface BackupPayload {
     startDate: string | null;
     targetDate: string | null;
     isSample: boolean;
-    createdAt: string;
-    updatedAt: string;
+    createdAt?: string;
+    updatedAt?: string;
   }>;
   tasks: Array<{
     id: string;
@@ -308,8 +308,8 @@ export interface BackupPayload {
     recurrence: RecurrenceRule;
     completedAt: string | null;
     isSample: boolean;
-    createdAt: string;
-    updatedAt: string;
+    createdAt?: string;
+    updatedAt?: string;
     subtasks: Array<{
       id: string;
       title: string;
@@ -333,8 +333,8 @@ export interface BackupPayload {
     pinned: boolean;
     archived: boolean;
     isSample: boolean;
-    createdAt: string;
-    updatedAt: string;
+    createdAt?: string;
+    updatedAt?: string;
   }>;
   events: Array<{
     id: string;
@@ -348,7 +348,7 @@ export interface BackupPayload {
     color: string;
     location: string;
     isSample: boolean;
-    createdAt: string;
-    updatedAt: string;
+    createdAt?: string;
+    updatedAt?: string;
   }>;
 }

@@ -52,7 +52,10 @@ Deskflow is a working single-user, local-first productivity app. Tasks, projects
 
 ### Data and Quality
 
-- [x] Validated JSON export/restore with confirmation and unlinked-reference reporting
+- [x] Validated JSON export/restore with unlinked-reference reporting
+- [x] CSV export for tasks, projects, notes, and calendar events
+- [x] Import preview with server-computed counts, duplicate detection, and warnings
+- [x] Safe merge import that skips existing records; replace mode requires explicit confirmation
 - [x] Sample data loading/removal isolated from user data
 - [x] Unit, API integration, and component tests
 - [x] TypeScript checks, ESLint, production build, and graceful server shutdown
@@ -62,8 +65,6 @@ Deskflow is a working single-user, local-first productivity app. Tasks, projects
 
 ### Data and workflow
 
-- [ ] CSV export per entity (tasks, projects, notes) in addition to the full JSON backup
-- [ ] Merge-mode import with a dry-run preview instead of full-workspace replacement
 - [ ] Task dependencies and blocked-by relationships
 - [ ] More flexible recurrence rules (specific weekdays, end dates, every N days)
 - [ ] File attachments for tasks and notes

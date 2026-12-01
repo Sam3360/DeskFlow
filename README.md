@@ -72,7 +72,9 @@ Deskflow is a local-first personal productivity and workspace management app. It
 - Date format, default task priority, week start, and default task view — all applied in the UI
 - Notification preferences
 - First-run onboarding that asks for your own name and an optional email, plus account/profile editing
-- Full-workspace JSON export and validated restore with a confirmation preview
+- Full-workspace JSON export and validated restore with a server-computed preview
+- Safe merge import that adds new records and skips duplicates, alongside explicit replace mode
+- CSV export for tasks, projects, notes, and calendar events
 - Sample data can be loaded and removed independently of user-created items
 
 ## Tech Stack
@@ -189,7 +191,7 @@ The application is **not** a static site: GitHub Pages or similar static hosts c
 npm test
 ```
 
-The suite covers shared date/recurrence/validation logic, API integration (validation, CRUD, profile identity, recurrence, archiving, Kanban ordering, notifications, analytics, import/export), and UI flows (onboarding identity, task creation, filters/preferences, Kanban ordering, search, settings, notifications, dashboard).
+The suite covers shared date/recurrence/validation logic, API integration (validation, CRUD, profile identity, recurrence, archiving, Kanban ordering, notifications, analytics, CSV export, import preview/merge/replace), and UI flows (onboarding identity, task creation, filters/preferences, Kanban ordering, search, settings, import preview, notifications, dashboard).
 
 ## Project Structure
 

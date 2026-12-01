@@ -351,6 +351,172 @@ describe('Deskflow API integration tests', () => {
     expect(imported.body.counts.tasks).toBe(exported.body.tasks.length);
   });
 
+  it('exports CSV for every entity, escaping values and rejecting unknown entities', async () => {
+    await request(app)
+      .post('/api/tasks')
+      .send({ workspaceId, title: 'CSV "quoted", comma', tags: ['a', 'b'] })
+      .expect(201);
+
+    const tasks = await request(app)
+      .get(`/api/data/export/csv?workspaceId=${workspaceId}&entity=tasks`)
+      .expect(200);
+    expect(tasks.headers['content-type']).toContain('text/csv');
+    expect(tasks.headers['content-disposition']).toContain('deskflow-tasks-');
+    expect(tasks.text.split('\r\n')[0]).toContain('Title,Status,Priority');
+    expect(tasks.text).toContain('"CSV ""quoted"", comma"');
+    expect(tasks.text).toContain('a; b');
+
+    const expectedHeaders: Record<string, string> = {
+      projects: 'Name,Status,Progress',
+      notes: 'Title,Folder,Project',
+      events: 'Title,Date,Start',
+    };
+    for (const [entity, header] of Object.entries(expectedHeaders)) {
+      const res = await request(app)
+        .get(`/api/data/export/csv?workspaceId=${workspaceId}&entity=${entity}`)
+        .expect(200);
+      expect(res.headers['content-type']).toContain('text/csv');
+      expect(res.text.split('\r\n')[0]).toContain(header);
+    }
+
+    const invalid = await request(app)
+      .get(`/api/data/export/csv?workspaceId=${workspaceId}&entity=users`)
+      .expect(400);
+    expect(invalid.body.error.code).toBe('INVALID_EXPORT_ENTITY');
+  });
+
+  it('previews imports and merges without changing existing data or identities', async () => {
+    const payload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      app: 'deskflow',
+      profile: {
+        name: 'Backup Person',
+        email: 'backup@example.com',
+        role: 'Owner',
+        avatarColor: '#8B7CFF',
+        theme: 'dark',
+        accentColor: '#8B7CFF',
+        sidebarCollapsed: false,
+      },
+      workspace: {
+        name: 'Imported Workspace',
+        description: '',
+        icon: 'layers',
+        color: '#8B7CFF',
+        defaultTaskView: 'list',
+        weekStartsOn: 1,
+      },
+      projects: [
+        {
+          id: 'import-project-1',
+          name: 'Import Project',
+          description: '',
+          color: '#8B7CFF',
+          icon: 'folder',
+          status: 'ACTIVE',
+          startDate: null,
+          targetDate: null,
+          isSample: false,
+        },
+      ],
+      tasks: [
+        {
+          id: 'import-task-1',
+          projectId: 'import-project-1',
+          title: 'Import Task',
+          description: '',
+          status: 'TODO',
+          priority: 'MEDIUM',
+          dueDate: null,
+          dueTime: null,
+          tags: [],
+          position: 0,
+          recurrence: 'NONE',
+          completedAt: null,
+          isSample: false,
+          subtasks: [],
+        },
+        {
+          id: 'import-task-2',
+          projectId: 'import-project-1',
+          title: 'Import Task',
+          description: '',
+          status: 'TODO',
+          priority: 'MEDIUM',
+          dueDate: null,
+          dueTime: null,
+          tags: [],
+          position: 0,
+          recurrence: 'NONE',
+          completedAt: null,
+          isSample: false,
+          subtasks: [],
+        },
+      ],
+      noteFolders: [],
+      notes: [],
+      events: [],
+    };
+
+    const before = await request(app).get('/api/bootstrap').expect(200);
+    const taskCountBefore = await prisma.task.count({ where: { workspaceId } });
+
+    const mergePreview = await request(app)
+      .post(`/api/data/import/preview?workspaceId=${workspaceId}&mode=merge`)
+      .send(payload)
+      .expect(200);
+    expect(mergePreview.body.mode).toBe('merge');
+    expect(mergePreview.body.replacesExisting).toBe(false);
+    expect(mergePreview.body.wouldImport).toMatchObject({ projects: 1, tasks: 1 });
+    // The second identical task inside the same backup is a duplicate.
+    expect(mergePreview.body.skipped.tasks).toBe(1);
+
+    const replacePreview = await request(app)
+      .post(`/api/data/import/preview?workspaceId=${workspaceId}&mode=replace`)
+      .send(payload)
+      .expect(200);
+    expect(replacePreview.body.replacesExisting).toBe(true);
+    expect(replacePreview.body.skipped.tasks).toBe(0);
+    expect(replacePreview.body.warnings.join(' ')).toMatch(/deletes all current/i);
+
+    const invalidMode = await request(app)
+      .post(`/api/data/import?workspaceId=${workspaceId}&mode=overwrite`)
+      .send(payload)
+      .expect(400);
+    expect(invalidMode.body.error.code).toBe('INVALID_IMPORT_MODE');
+
+    const merged = await request(app)
+      .post(`/api/data/import?workspaceId=${workspaceId}&mode=merge`)
+      .send(payload)
+      .expect(200);
+    expect(merged.body.mode).toBe('merge');
+    expect(merged.body.counts).toMatchObject({ projects: 1, tasks: 1 });
+    expect(merged.body.skipped.tasks).toBe(1);
+
+    // Existing records and the configured identity are untouched by a merge.
+    const after = await request(app).get('/api/bootstrap').expect(200);
+    expect(after.body.profile.name).toBe(before.body.profile.name);
+    expect(after.body.profile.email).toBe(before.body.profile.email);
+    expect(after.body.workspaces[0].name).not.toBe('Imported Workspace');
+    expect(await prisma.task.count({ where: { workspaceId } })).toBe(taskCountBefore + 1);
+
+    const project = await prisma.project.findFirst({
+      where: { workspaceId, name: 'Import Project' },
+    });
+    expect(project).toBeTruthy();
+
+    // A second identical merge adds nothing new.
+    const mergeAgain = await request(app)
+      .post(`/api/data/import?workspaceId=${workspaceId}&mode=merge`)
+      .send(payload)
+      .expect(200);
+    expect(mergeAgain.body.counts).toMatchObject({ projects: 0, tasks: 0 });
+    expect(mergeAgain.body.skipped.projects).toBe(1);
+    expect(mergeAgain.body.skipped.tasks).toBe(2);
+    expect(await prisma.task.count({ where: { workspaceId } })).toBe(taskCountBefore + 1);
+  });
+
   it('schedules the next recurring occurrence once without duplicating it', async () => {
     const dueDate = addDays(todayStr(), 1);
     const created = await request(app)
