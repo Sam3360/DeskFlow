@@ -9,9 +9,9 @@ datasource db {
 
 model UserProfile {
   id                  String   @id @default(cuid())
-  name                String   @default("Alex Morgan")
-  email               String   @default("alex@deskflow.local")
-  role                String   @default("Productive Creator")
+  name                String   @default("") // filled by first-run onboarding
+  email               String   @default("") // optional, filled by first-run onboarding
+  role                String   @default("Workspace Owner")
   avatarColor         String   @default("#8B7CFF")
   theme               String   @default("dark") // dark | light | system
   accentColor         String   @default("#8B7CFF")
