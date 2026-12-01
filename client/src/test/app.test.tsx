@@ -143,6 +143,54 @@ describe('Deskflow UI component flows', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('collects the user identity on first run instead of using a placeholder', async () => {
+    const user = userEvent.setup();
+    const emptyProfile: UserProfile = {
+      ...MOCK_PROFILE,
+      name: '',
+      email: '',
+      onboardingCompleted: false,
+      onboardingDismissed: false,
+    };
+    vi.spyOn(api, 'bootstrap').mockResolvedValue({
+      profile: emptyProfile,
+      workspaces: [MOCK_WORKSPACE],
+      activeWorkspaceId: 'ws-1',
+      hasSampleData: false,
+    });
+    const updateSpy = vi
+      .spyOn(api, 'updateProfile')
+      .mockImplementation(async (patch) => ({ profile: { ...emptyProfile, ...patch } }));
+
+    render(
+      <MemoryRouter>
+        <DeskflowProvider>
+          <OnboardingModal />
+        </DeskflowProvider>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => expect(screen.getByLabelText('Your name')).toBeInTheDocument());
+    expect(screen.queryByText(/Alex Morgan/)).not.toBeInTheDocument();
+
+    // Name is required before continuing.
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Please enter your name')).toBeInTheDocument();
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText('Your name'), 'Sam Rivera');
+    await user.type(screen.getByLabelText(/Email/), 'sam@example.com');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    await waitFor(() =>
+      expect(updateSpy).toHaveBeenCalledWith({
+        name: 'Sam Rivera',
+        email: 'sam@example.com',
+      })
+    );
+    expect(await screen.findByText('Explore with Sample Data')).toBeInTheDocument();
+  });
+
   it('applies the preferred default priority and submits a recurrence rule', async () => {
     const user = userEvent.setup();
     vi.spyOn(api, 'bootstrap').mockResolvedValue({
