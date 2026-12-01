@@ -63,6 +63,8 @@ export function OverviewPage() {
     notify,
   } = useDeskflow();
 
+  const greetingName = profile?.name?.trim().split(/\s+/)[0] || 'there';
+
   const [data, setData] = useState<DashboardData | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
@@ -174,7 +176,7 @@ export function OverviewPage() {
             {formattedDate}
           </p>
           <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-text-primary mt-1">
-            {getGreeting()}, {profile?.name?.split(' ')[0] ?? 'there'}
+            {getGreeting()}, {greetingName}
           </h2>
           <p className="text-xs sm:text-sm text-text-secondary mt-1">{summaryText}</p>
         </div>

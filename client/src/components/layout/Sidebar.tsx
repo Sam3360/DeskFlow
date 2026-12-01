@@ -44,6 +44,7 @@ export function Sidebar() {
 
   const [wsMenuOpen, setWsMenuOpen] = useState(false);
   const collapsed = profile?.sidebarCollapsed ?? false;
+  const displayName = profile?.name?.trim() || 'Your profile';
 
   const toggleCollapsed = async () => {
     if (!profile) return;
@@ -222,7 +223,7 @@ export function Sidebar() {
             onClick={() => {
               if (isMobile) setMobileSidebarOpen(false);
             }}
-            title={profile?.name ?? 'Account'}
+            title={displayName}
             className={`flex items-center gap-2.5 p-2 rounded-lg hover:bg-hover transition-colors ${
               isCompact ? 'justify-center' : ''
             }`}
@@ -231,12 +232,12 @@ export function Sidebar() {
               className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0"
               style={{ backgroundColor: profile?.avatarColor ?? '#8B7CFF' }}
             >
-              {(profile?.name ?? 'A').slice(0, 1).toUpperCase()}
+              {(profile?.name?.trim() || '?').slice(0, 1).toUpperCase()}
             </div>
             {!isCompact && (
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-medium text-text-primary truncate">
-                  {profile?.name ?? 'Alex Morgan'}
+                  {displayName}
                 </p>
                 <p className="text-[11px] text-text-muted truncate">
                   {profile?.role ?? 'Workspace Owner'}

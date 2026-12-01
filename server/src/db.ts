@@ -38,10 +38,12 @@ export async function ensureInitialized(client: PrismaClient = prisma) {
   }
 
   if (!profile) {
+    // No personal identity is seeded: first-run onboarding collects the name
+    // (and optional email) so Deskflow never invents a user.
     profile = await client.userProfile.create({
       data: {
-        name: 'Alex Morgan',
-        email: 'alex@deskflow.local',
+        name: '',
+        email: '',
         role: 'Workspace Owner',
         avatarColor: '#8B7CFF',
         theme: 'dark',

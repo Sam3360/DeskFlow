@@ -160,10 +160,21 @@ export function createDataRouter(client: PrismaClient) {
 
       let unlinkedReferences = 0;
 
+      // Backups created before the placeholder-identity fix can still contain the
+      // old seeded persona. Never restore it over a real profile.
+      const restoredProfile = { ...payload.profile };
+      if (
+        restoredProfile.name === 'Alex Morgan' &&
+        restoredProfile.email === 'alex@deskflow.local'
+      ) {
+        restoredProfile.name = '';
+        restoredProfile.email = '';
+      }
+
       await client.$transaction(async (tx) => {
         await tx.userProfile.update({
           where: { id: profile.id },
-          data: payload.profile,
+          data: restoredProfile,
         });
 
         await tx.workspace.update({

@@ -155,7 +155,18 @@ export const updateEventSchema = createEventSchema.partial();
 
 export const updateProfileSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
-  email: z.string().trim().email('Valid email required').max(150).optional(),
+  email: z
+    .string()
+    .trim()
+    .max(150)
+    .optional()
+    .refine(
+      (value) =>
+        value === undefined ||
+        value === '' ||
+        z.string().email().safeParse(value).success,
+      { message: 'Valid email required' }
+    ),
   role: z.string().trim().max(100).optional(),
   avatarColor: z.string().regex(hexColorRegex).optional(),
   theme: ThemeEnum.optional(),
@@ -187,8 +198,8 @@ export const backupPayloadSchema = z.object({
   exportedAt: z.string(),
   app: z.literal('deskflow'),
   profile: z.object({
-    name: z.string().min(1),
-    email: z.string().email(),
+    name: z.string(),
+    email: z.string().max(150),
     role: z.string(),
     avatarColor: z.string().regex(hexColorRegex),
     theme: ThemeEnum,
