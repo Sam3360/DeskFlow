@@ -44,10 +44,10 @@ export function createAnalyticsRouter(client: PrismaClient) {
         rangeParam === 'all' ? null : addDays(today, -daysBack);
 
       const [tasks, projects] = await Promise.all([
-        client.task.findMany({ where: { workspaceId } }),
+        client.task.findMany({ where: { workspaceId, archived: false } }),
         client.project.findMany({
           where: { workspaceId, status: { not: 'ARCHIVED' } },
-          include: { tasks: { select: { status: true } } },
+          include: { tasks: { select: { status: true, archived: true } } },
         }),
       ]);
 

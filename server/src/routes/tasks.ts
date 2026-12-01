@@ -1,5 +1,8 @@
 import { Router } from 'express';
-import type { PrismaClient } from '@prisma/client';
+import { randomUUID } from 'crypto';
+import type { PrismaClient, Task as PrismaTask } from '@prisma/client';
+import { nextRecurrenceDate, todayStr } from '../../../shared/dates.js';
+import type { RecurrenceRule } from '../../../shared/types.js';
 import {
   bulkUpdateTasksSchema,
   createSubtaskSchema,
@@ -18,6 +21,73 @@ const PRIORITY_WEIGHT: Record<string, number> = {
   MEDIUM: 2,
   LOW: 1,
 };
+
+/**
+ * Creates the next occurrence of a recurring task. Re-occurrences are grouped by
+ * seriesId and deduplicated by due date so completing the same task twice can
+ * never create duplicate upcoming tasks.
+ */
+async function createNextOccurrence(
+  client: PrismaClient,
+  task: PrismaTask,
+  rule: RecurrenceRule
+) {
+  const nextDueDate = nextRecurrenceDate(task.dueDate, rule, todayStr());
+  if (!nextDueDate) return null;
+
+  const seriesId = task.seriesId ?? task.id;
+  if (!task.seriesId) {
+    await client.task.update({ where: { id: task.id }, data: { seriesId } });
+  }
+
+  const duplicate = await client.task.findFirst({
+    where: { seriesId, dueDate: nextDueDate },
+    select: { id: true },
+  });
+  if (duplicate) return null;
+
+  const subtasks = await client.subtask.findMany({
+    where: { taskId: task.id },
+    orderBy: { position: 'asc' },
+  });
+
+  const created = await client.task.create({
+    data: {
+      workspaceId: task.workspaceId,
+      projectId: task.projectId,
+      title: task.title,
+      description: task.description,
+      status: 'TODO',
+      priority: task.priority,
+      dueDate: nextDueDate,
+      dueTime: task.dueTime,
+      tags: task.tags,
+      position: task.position,
+      recurrence: rule,
+      seriesId,
+      subtasks: subtasks.length
+        ? {
+            create: subtasks.map((s, idx) => ({
+              title: s.title,
+              completed: false,
+              position: idx,
+            })),
+          }
+        : undefined,
+    },
+    include: { project: true, subtasks: true },
+  });
+
+  await logActivity(client, {
+    workspaceId: task.workspaceId,
+    entityType: 'TASK',
+    entityId: created.id,
+    action: 'CREATED',
+    title: `${created.title} (next ${rule.toLowerCase()} occurrence)`,
+  });
+
+  return created;
+}
 
 export function createTasksRouter(client: PrismaClient) {
   const router = Router();
@@ -47,10 +117,33 @@ export function createTasksRouter(client: PrismaClient) {
       const sortBy =
         typeof req.query.sortBy === 'string' ? req.query.sortBy : 'createdAt';
       const sortDir = req.query.sortDir === 'asc' ? 'asc' : 'desc';
+      const archived = req.query.archived === 'true';
+      const due =
+        req.query.due === 'today' ||
+        req.query.due === 'upcoming' ||
+        req.query.due === 'overdue'
+          ? req.query.due
+          : undefined;
+      const tag =
+        typeof req.query.tag === 'string' && req.query.tag !== 'ALL'
+          ? req.query.tag.toLowerCase()
+          : '';
+      const today = todayStr();
+
+      const dueFilter =
+        due === 'today'
+          ? { dueDate: today }
+          : due === 'upcoming'
+          ? { dueDate: { gt: today }, status: { notIn: ['DONE', 'CANCELLED'] } }
+          : due === 'overdue'
+          ? { dueDate: { lt: today }, status: { notIn: ['DONE', 'CANCELLED'] } }
+          : {};
 
       const tasks = await client.task.findMany({
         where: {
           workspaceId,
+          archived,
+          ...dueFilter,
           ...(status ? { status } : {}),
           ...(priority ? { priority } : {}),
           ...(projectId === 'NONE'
@@ -67,6 +160,12 @@ export function createTasksRouter(client: PrismaClient) {
       });
 
       let filtered = tasks.map(serializeTask);
+
+      if (tag) {
+        filtered = filtered.filter((t) =>
+          t.tags.some((item) => item.toLowerCase() === tag)
+        );
+      }
 
       if (search) {
         filtered = filtered.filter(
@@ -130,6 +229,8 @@ export function createTasksRouter(client: PrismaClient) {
           dueTime: input.dueTime ?? null,
           tags: JSON.stringify(input.tags),
           position: input.position ?? (maxPos._max.position ?? -1) + 1,
+          recurrence: input.recurrence,
+          seriesId: input.recurrence !== 'NONE' ? randomUUID() : null,
           completedAt: input.status === 'DONE' ? new Date() : null,
           subtasks: input.subtasks?.length
             ? {
@@ -204,6 +305,62 @@ export function createTasksRouter(client: PrismaClient) {
     })
   );
 
+  router.post(
+    '/:id/duplicate',
+    asyncHandler(async (req, res) => {
+      const id = paramStr(req.params.id);
+      const existing = await client.task.findUnique({
+        where: { id },
+        include: { subtasks: { orderBy: { position: 'asc' } } },
+      });
+      if (!existing) {
+        throw new AppError(404, 'TASK_NOT_FOUND', 'Task not found');
+      }
+
+      const maxPos = await client.task.aggregate({
+        where: { workspaceId: existing.workspaceId, status: existing.status },
+        _max: { position: true },
+      });
+
+      const copy = await client.task.create({
+        data: {
+          workspaceId: existing.workspaceId,
+          projectId: existing.projectId,
+          title: `${existing.title} (copy)`,
+          description: existing.description,
+          status: existing.status,
+          priority: existing.priority,
+          dueDate: existing.dueDate,
+          dueTime: existing.dueTime,
+          tags: existing.tags,
+          position: (maxPos._max.position ?? -1) + 1,
+          recurrence: 'NONE',
+          completedAt: existing.status === 'DONE' ? new Date() : null,
+          subtasks: existing.subtasks.length
+            ? {
+                create: existing.subtasks.map((s, idx) => ({
+                  title: s.title,
+                  completed: s.completed,
+                  position: idx,
+                })),
+              }
+            : undefined,
+        },
+        include: { project: true, subtasks: true },
+      });
+
+      await logActivity(client, {
+        workspaceId: existing.workspaceId,
+        entityType: 'TASK',
+        entityId: copy.id,
+        action: 'CREATED',
+        title: copy.title,
+      });
+
+      res.status(201).json({ task: serializeTask(copy) });
+    })
+  );
+
   router.patch(
     '/:id',
     asyncHandler(async (req, res) => {
@@ -225,6 +382,13 @@ export function createTasksRouter(client: PrismaClient) {
       if (input.dueTime !== undefined) data.dueTime = input.dueTime;
       if (input.tags !== undefined) data.tags = JSON.stringify(input.tags);
       if (input.position !== undefined) data.position = input.position;
+      if (input.archived !== undefined) data.archived = input.archived;
+      if (input.recurrence !== undefined) {
+        data.recurrence = input.recurrence;
+        if (input.recurrence !== 'NONE' && !existing.seriesId) {
+          data.seriesId = randomUUID();
+        }
+      }
       if (input.status !== undefined) {
         data.status = input.status;
         if (input.status === 'DONE' && existing.status !== 'DONE') {
@@ -240,7 +404,14 @@ export function createTasksRouter(client: PrismaClient) {
         include: { project: true, subtasks: true },
       });
 
-      if (input.status === 'DONE' && existing.status !== 'DONE') {
+      const justCompleted = input.status === 'DONE' && existing.status !== 'DONE';
+      const activeRule = (input.recurrence ?? existing.recurrence) as RecurrenceRule;
+      const nextOccurrence =
+        justCompleted && activeRule !== 'NONE'
+          ? await createNextOccurrence(client, updated, activeRule)
+          : null;
+
+      if (justCompleted) {
         await logActivity(client, {
           workspaceId: existing.workspaceId,
           entityType: 'TASK',
@@ -270,7 +441,10 @@ export function createTasksRouter(client: PrismaClient) {
         });
       }
 
-      res.json({ task: serializeTask(updated) });
+      res.json({
+        task: serializeTask(updated),
+        nextOccurrence: nextOccurrence ? serializeTask(nextOccurrence) : null,
+      });
     })
   );
 

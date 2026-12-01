@@ -1,6 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Plus, Trash2, X } from 'lucide-react';
-import type { Project, Subtask, Task, TaskPriority, TaskStatus } from '@shared/types';
+import { Archive, ArchiveRestore, Check, Copy, Plus, Trash2, X } from 'lucide-react';
+import type {
+  Project,
+  RecurrenceRule,
+  Subtask,
+  Task,
+  TaskPriority,
+  TaskStatus,
+} from '@shared/types';
 import { api } from '@/lib/api';
 import { TASK_PRIORITY_META, TASK_STATUS_META } from '@/lib/constants';
 import { useDeskflow } from '@/context/DeskflowContext';
@@ -31,7 +38,7 @@ export function TaskFormModal({
   onSaved,
   onDeleted,
 }: TaskFormModalProps) {
-  const { activeWorkspaceId, notify, bumpDataVersion } = useDeskflow();
+  const { activeWorkspaceId, profile, notify, bumpDataVersion } = useDeskflow();
   const isEditing = Boolean(task);
 
   const [title, setTitle] = useState('');
@@ -41,6 +48,7 @@ export function TaskFormModal({
   const [projectId, setProjectId] = useState<string>('');
   const [dueDate, setDueDate] = useState('');
   const [dueTime, setDueTime] = useState('');
+  const [recurrence, setRecurrence] = useState<RecurrenceRule>('NONE');
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
   const [subtasks, setSubtasks] = useState<Subtask[]>([]);
@@ -51,6 +59,7 @@ export function TaskFormModal({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
   const [formError, setFormError] = useState('');
 
   useEffect(() => {
@@ -66,6 +75,7 @@ export function TaskFormModal({
       setProjectId(task.projectId ?? '');
       setDueDate(task.dueDate ?? '');
       setDueTime(task.dueTime ?? '');
+      setRecurrence(task.recurrence);
       setTags(task.tags);
       setSubtasks(task.subtasks);
       setDraftSubtasks([]);
@@ -73,15 +83,16 @@ export function TaskFormModal({
       setTitle('');
       setDescription('');
       setStatus(defaultStatus);
-      setPriority('MEDIUM');
+      setPriority(profile?.defaultTaskPriority ?? 'MEDIUM');
       setProjectId(defaultProjectId ?? '');
       setDueDate(defaultDueDate ?? '');
       setDueTime('');
+      setRecurrence('NONE');
       setTags([]);
       setSubtasks([]);
       setDraftSubtasks([]);
     }
-  }, [open, task, defaultStatus, defaultProjectId, defaultDueDate]);
+  }, [open, task, defaultStatus, defaultProjectId, defaultDueDate, profile?.defaultTaskPriority]);
 
   const addTag = () => {
     const clean = tagInput.trim().toLowerCase();
@@ -155,6 +166,7 @@ export function TaskFormModal({
         projectId: projectId || null,
         dueDate: dueDate || null,
         dueTime: dueDate && dueTime ? dueTime : null,
+        recurrence: dueDate ? recurrence : 'NONE',
         tags,
         ...(!isEditing && draftSubtasks.length > 0
           ? { subtasks: draftSubtasks }
@@ -173,6 +185,36 @@ export function TaskFormModal({
       setFormError(err instanceof Error ? err.message : 'Failed to save task');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDuplicate = async () => {
+    if (!task) return;
+    setActionBusy(true);
+    try {
+      await api.duplicateTask(task.id);
+      notify('success', 'Task duplicated');
+      bumpDataVersion();
+      onClose();
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Failed to duplicate task');
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleArchiveToggle = async () => {
+    if (!task) return;
+    setActionBusy(true);
+    try {
+      await api.updateTask(task.id, { archived: !task.archived });
+      notify('success', task.archived ? 'Task restored' : 'Task archived');
+      bumpDataVersion();
+      onClose();
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Failed to archive task');
+    } finally {
+      setActionBusy(false);
     }
   };
 
@@ -209,10 +251,14 @@ export function TaskFormModal({
           )}
 
           <div>
-            <label className="block text-xs font-medium text-text-secondary mb-1.5">
+            <label
+              htmlFor="task-title"
+              className="block text-xs font-medium text-text-secondary mb-1.5"
+            >
               Title *
             </label>
             <input
+              id="task-title"
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -223,10 +269,14 @@ export function TaskFormModal({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-text-secondary mb-1.5">
+            <label
+              htmlFor="task-description"
+              className="block text-xs font-medium text-text-secondary mb-1.5"
+            >
               Description
             </label>
             <textarea
+              id="task-description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={3}
@@ -237,10 +287,14 @@ export function TaskFormModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs font-medium text-text-secondary mb-1.5">
+              <label
+                htmlFor="task-status"
+                className="block text-xs font-medium text-text-secondary mb-1.5"
+              >
                 Status
               </label>
               <select
+                id="task-status"
                 value={status}
                 onChange={(e) => setStatus(e.target.value as TaskStatus)}
                 className="w-full h-9 px-2.5 rounded-lg bg-elevated border border-border text-xs text-text-primary focus:border-accent focus:outline-none"
@@ -254,10 +308,14 @@ export function TaskFormModal({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-text-secondary mb-1.5">
+              <label
+                htmlFor="task-priority"
+                className="block text-xs font-medium text-text-secondary mb-1.5"
+              >
                 Priority
               </label>
               <select
+                id="task-priority"
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TaskPriority)}
                 className="w-full h-9 px-2.5 rounded-lg bg-elevated border border-border text-xs text-text-primary focus:border-accent focus:outline-none"
@@ -271,10 +329,14 @@ export function TaskFormModal({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-text-secondary mb-1.5">
+              <label
+                htmlFor="task-project"
+                className="block text-xs font-medium text-text-secondary mb-1.5"
+              >
                 Project
               </label>
               <select
+                id="task-project"
                 value={projectId}
                 onChange={(e) => setProjectId(e.target.value)}
                 className="w-full h-9 px-2.5 rounded-lg bg-elevated border border-border text-xs text-text-primary focus:border-accent focus:outline-none"
@@ -293,10 +355,14 @@ export function TaskFormModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-text-secondary mb-1.5">
+              <label
+                htmlFor="task-due-date"
+                className="block text-xs font-medium text-text-secondary mb-1.5"
+              >
                 Due date
               </label>
               <input
+                id="task-due-date"
                 type="date"
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
@@ -305,10 +371,14 @@ export function TaskFormModal({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-text-secondary mb-1.5">
+              <label
+                htmlFor="task-due-time"
+                className="block text-xs font-medium text-text-secondary mb-1.5"
+              >
                 Due time (optional)
               </label>
               <input
+                id="task-due-time"
                 type="time"
                 value={dueTime}
                 disabled={!dueDate}
@@ -316,6 +386,31 @@ export function TaskFormModal({
                 className="w-full h-9 px-3 rounded-lg bg-elevated border border-border text-xs text-text-primary focus:border-accent focus:outline-none disabled:opacity-40"
               />
             </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="task-recurrence"
+              className="block text-xs font-medium text-text-secondary mb-1.5"
+            >
+              Repeat
+            </label>
+            <select
+              id="task-recurrence"
+              value={recurrence}
+              disabled={!dueDate}
+              onChange={(e) => setRecurrence(e.target.value as RecurrenceRule)}
+              className="w-full h-9 px-2.5 rounded-lg bg-elevated border border-border text-xs text-text-primary focus:border-accent focus:outline-none disabled:opacity-40"
+            >
+              <option value="NONE">Does not repeat</option>
+              <option value="DAILY">Every day</option>
+              <option value="WEEKLY">Every week</option>
+              <option value="MONTHLY">Every month</option>
+            </select>
+            <p className="text-[11px] text-text-muted mt-1">
+              Needs a due date. Completing the task schedules the next occurrence
+              automatically without duplicating existing ones.
+            </p>
           </div>
 
           {/* Tags */}
@@ -484,16 +579,46 @@ export function TaskFormModal({
           {/* Actions */}
           <div className="flex items-center justify-between pt-3 border-t border-border">
             {isEditing ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setConfirmDelete(true)}
-                className="text-rose-400 hover:text-rose-300 hover:bg-rose-500/10"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Delete Task
-              </Button>
+              <div className="flex flex-wrap items-center gap-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  loading={actionBusy}
+                  onClick={() => void handleDuplicate()}
+                  title="Duplicate task"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Duplicate</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  loading={actionBusy}
+                  onClick={() => void handleArchiveToggle()}
+                  title={task?.archived ? 'Restore task' : 'Archive task'}
+                >
+                  {task?.archived ? (
+                    <ArchiveRestore className="w-3.5 h-3.5" />
+                  ) : (
+                    <Archive className="w-3.5 h-3.5" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {task?.archived ? 'Restore' : 'Archive'}
+                  </span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setConfirmDelete(true)}
+                  className="text-rose-400 hover:text-rose-300 hover:bg-rose-500/10"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Delete</span>
+                </Button>
+              </div>
             ) : (
               <div />
             )}

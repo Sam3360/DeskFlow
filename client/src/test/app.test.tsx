@@ -1,9 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { Project, Task, UserProfile, Workspace } from '@shared/types';
 import { KanbanBoard } from '@/components/board/KanbanBoard';
+import { NotificationPanel } from '@/components/notifications/NotificationPanel';
 import { CommandPaletteModal } from '@/components/search/CommandPaletteModal';
 import { TaskFormModal } from '@/components/tasks/TaskFormModal';
 import { DeskflowProvider, useDeskflow } from '@/context/DeskflowContext';
@@ -20,6 +21,11 @@ const MOCK_PROFILE: UserProfile = {
   theme: 'dark',
   accentColor: '#8B7CFF',
   sidebarCollapsed: false,
+  dateFormat: 'MMM_D',
+  defaultTaskPriority: 'MEDIUM',
+  notificationsEnabled: true,
+  notifyDueSoon: true,
+  notifyOverdue: true,
   onboardingCompleted: true,
   onboardingDismissed: true,
   activeWorkspaceId: 'ws-1',
@@ -76,6 +82,9 @@ const MOCK_TASK: Task = {
   dueTime: null,
   tags: ['qa'],
   position: 0,
+  recurrence: 'NONE',
+  seriesId: null,
+  archived: false,
   completedAt: null,
   isSample: false,
   createdAt: '2026-12-01T00:00:00.000Z',
@@ -131,6 +140,86 @@ describe('Deskflow UI component flows', () => {
     await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1));
     expect(createSpy.mock.calls[0][0].title).toBe('Write UI tests');
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('applies the preferred default priority and submits a recurrence rule', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, 'bootstrap').mockResolvedValue({
+      profile: { ...MOCK_PROFILE, defaultTaskPriority: 'URGENT' },
+      workspaces: [MOCK_WORKSPACE],
+      activeWorkspaceId: 'ws-1',
+      hasSampleData: false,
+    });
+    const createSpy = vi
+      .spyOn(api, 'createTask')
+      .mockResolvedValue({ task: MOCK_TASK });
+
+    render(
+      <MemoryRouter>
+        <DeskflowProvider>
+          <TaskFormModal open onClose={vi.fn()} projects={[MOCK_PROJECT]} />
+        </DeskflowProvider>
+      </MemoryRouter>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Priority')).toHaveValue('URGENT')
+    );
+
+    await user.type(screen.getByLabelText('Title *'), 'Weekly status');
+    fireEvent.change(screen.getByLabelText('Due date'), {
+      target: { value: '2026-12-10' },
+    });
+    await waitFor(() => expect(screen.getByLabelText('Repeat')).toBeEnabled());
+    await user.selectOptions(screen.getByLabelText('Repeat'), 'WEEKLY');
+    await user.click(screen.getByRole('button', { name: 'Create Task' }));
+
+    await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1));
+    expect(createSpy.mock.calls[0][0]).toMatchObject({
+      priority: 'URGENT',
+      recurrence: 'WEEKLY',
+      dueDate: '2026-12-10',
+    });
+  });
+
+  it('lists unread notifications and marks them all read', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, 'getNotifications').mockResolvedValue({
+      notifications: [
+        {
+          id: 'notif-1',
+          workspaceId: 'ws-1',
+          type: 'OVERDUE',
+          title: 'Task overdue',
+          message: 'Ship automated tests · 2026-11-30',
+          entityType: 'TASK',
+          entityId: 'task-1',
+          read: false,
+          createdAt: '2026-12-01T00:00:00.000Z',
+        },
+      ],
+      unreadCount: 1,
+    });
+    const markAllSpy = vi
+      .spyOn(api, 'markAllNotificationsRead')
+      .mockResolvedValue({ updatedCount: 1 });
+
+    render(
+      <MemoryRouter>
+        <DeskflowProvider>
+          <NotificationPanel />
+        </DeskflowProvider>
+      </MemoryRouter>
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /1 unread/ })).toBeInTheDocument()
+    );
+    await user.click(screen.getByRole('button', { name: /1 unread/ }));
+
+    expect(await screen.findByText('Ship automated tests · 2026-11-30')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Mark all as read' }));
+    await waitFor(() => expect(markAllSpy).toHaveBeenCalledWith('ws-1'));
   });
 
   it('renders KanbanBoard columns and moves tasks via keyboard-accessible selector', async () => {
@@ -211,6 +300,13 @@ describe('Deskflow UI component flows', () => {
       todayTasks: [MOCK_TASK],
       upcomingDeadlines: [MOCK_TASK],
       projectProgress: [MOCK_PROJECT],
+      recentNotes: [],
+      weekOverview: {
+        completedThisWeek: 0,
+        createdThisWeek: 0,
+        dueThisWeek: 0,
+        activeStreakDays: 0,
+      },
       recentActivity: [],
       hasSampleData: false,
     });

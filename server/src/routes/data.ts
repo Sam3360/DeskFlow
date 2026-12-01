@@ -34,7 +34,7 @@ export function createDataRouter(client: PrismaClient) {
       const [projects, tasks, folders, notes, events] = await Promise.all([
         client.project.findMany({
           where: { workspaceId },
-          include: { tasks: { select: { status: true } } },
+          include: { tasks: { select: { status: true, archived: true } } },
         }),
         client.task.findMany({
           where: { workspaceId },
@@ -96,6 +96,7 @@ export function createDataRouter(client: PrismaClient) {
           dueTime: t.dueTime,
           tags: t.tags,
           position: t.position,
+          recurrence: t.recurrence,
           completedAt: t.completedAt,
           isSample: t.isSample,
           createdAt: t.createdAt,
@@ -157,6 +158,8 @@ export function createDataRouter(client: PrismaClient) {
         typeof req.query.workspaceId === 'string' ? req.query.workspaceId : null
       );
 
+      let unlinkedReferences = 0;
+
       await client.$transaction(async (tx) => {
         await tx.userProfile.update({
           where: { id: profile.id },
@@ -175,6 +178,7 @@ export function createDataRouter(client: PrismaClient) {
         await tx.calendarEvent.deleteMany({ where: { workspaceId } });
         await tx.project.deleteMany({ where: { workspaceId } });
         await tx.activityLog.deleteMany({ where: { workspaceId } });
+        await tx.notification.deleteMany({ where: { workspaceId } });
 
         // Re-map old IDs to fresh CUIDs to avoid cross-workspace primary key collisions
         const projectIdMap = new Map<string, string>();
@@ -208,6 +212,7 @@ export function createDataRouter(client: PrismaClient) {
         }
 
         for (const t of payload.tasks) {
+          if (t.projectId && !projectIdMap.has(t.projectId)) unlinkedReferences += 1;
           await tx.task.create({
             data: {
               workspaceId,
@@ -220,6 +225,7 @@ export function createDataRouter(client: PrismaClient) {
               dueTime: t.dueTime,
               tags: JSON.stringify(t.tags),
               position: t.position,
+              recurrence: t.recurrence,
               completedAt: t.completedAt ? new Date(t.completedAt) : null,
               isSample: t.isSample,
               subtasks: t.subtasks.length
@@ -236,6 +242,8 @@ export function createDataRouter(client: PrismaClient) {
         }
 
         for (const n of payload.notes) {
+          if (n.folderId && !folderIdMap.has(n.folderId)) unlinkedReferences += 1;
+          if (n.projectId && !projectIdMap.has(n.projectId)) unlinkedReferences += 1;
           await tx.note.create({
             data: {
               workspaceId,
@@ -253,6 +261,7 @@ export function createDataRouter(client: PrismaClient) {
         }
 
         for (const e of payload.events) {
+          if (e.projectId && !projectIdMap.has(e.projectId)) unlinkedReferences += 1;
           await tx.calendarEvent.create({
             data: {
               workspaceId,
@@ -287,6 +296,7 @@ export function createDataRouter(client: PrismaClient) {
           notes: payload.notes.length,
           events: payload.events.length,
         },
+        unlinkedReferences,
       });
     })
   );

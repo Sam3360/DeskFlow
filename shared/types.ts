@@ -3,6 +3,8 @@ export type TaskPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
 export type ProjectStatus = 'ACTIVE' | 'ON_HOLD' | 'COMPLETED' | 'ARCHIVED';
 export type ThemePreference = 'dark' | 'light' | 'system';
 export type TaskViewMode = 'list' | 'grid' | 'kanban';
+export type RecurrenceRule = 'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY';
+export type NotificationType = 'DUE_SOON' | 'OVERDUE' | 'REMINDER';
 export type ActivityEntityType = 'TASK' | 'PROJECT' | 'NOTE' | 'EVENT' | 'WORKSPACE';
 export type ActivityAction = 'CREATED' | 'UPDATED' | 'COMPLETED' | 'REOPENED' | 'DELETED' | 'ARCHIVED';
 
@@ -15,6 +17,11 @@ export interface UserProfile {
   theme: ThemePreference;
   accentColor: string;
   sidebarCollapsed: boolean;
+  dateFormat: 'MMM_D' | 'D_MMM' | 'ISO' | 'WEEKDAY';
+  defaultTaskPriority: TaskPriority;
+  notificationsEnabled: boolean;
+  notifyDueSoon: boolean;
+  notifyOverdue: boolean;
   onboardingCompleted: boolean;
   onboardingDismissed: boolean;
   activeWorkspaceId: string | null;
@@ -82,11 +89,31 @@ export interface Task {
   dueTime: string | null;
   tags: string[];
   position: number;
+  recurrence: RecurrenceRule;
+  seriesId: string | null;
+  archived: boolean;
   completedAt: string | null;
   isSample: boolean;
   createdAt: string;
   updatedAt: string;
   subtasks: Subtask[];
+}
+
+export interface AppNotification {
+  id: string;
+  workspaceId: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  entityType: 'TASK' | 'EVENT';
+  entityId: string | null;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface NotificationFeed {
+  notifications: AppNotification[];
+  unreadCount: number;
 }
 
 export interface NoteFolder {
@@ -157,6 +184,13 @@ export interface DashboardData {
   todayTasks: Task[];
   upcomingDeadlines: Task[];
   projectProgress: Project[];
+  recentNotes: Note[];
+  weekOverview: {
+    completedThisWeek: number;
+    createdThisWeek: number;
+    dueThisWeek: number;
+    activeStreakDays: number;
+  };
   recentActivity: ActivityLog[];
   hasSampleData: boolean;
 }
@@ -244,6 +278,7 @@ export interface BackupPayload {
     dueTime: string | null;
     tags: string[];
     position: number;
+    recurrence: RecurrenceRule;
     completedAt: string | null;
     isSample: boolean;
     createdAt: string;

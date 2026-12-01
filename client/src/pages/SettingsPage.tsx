@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
+  Bell,
   Database,
   Download,
   Monitor,
@@ -15,15 +16,55 @@ import {
   Layers,
 } from 'lucide-react';
 import { backupPayloadSchema } from '@shared/schemas';
-import { todayStr } from '@shared/dates';
-import type { BackupPayload, TaskViewMode, ThemePreference } from '@shared/types';
+import { DATE_FORMAT_OPTIONS, todayStr } from '@shared/dates';
+import type {
+  BackupPayload,
+  TaskPriority,
+  TaskViewMode,
+  ThemePreference,
+} from '@shared/types';
 import { api } from '@/lib/api';
-import { ACCENT_COLORS } from '@/lib/constants';
+import { ACCENT_COLORS, TASK_PRIORITY_META } from '@/lib/constants';
 import { useDeskflow } from '@/context/DeskflowContext';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 
-type SettingsTab = 'appearance' | 'workspace' | 'account' | 'data';
+type SettingsTab = 'appearance' | 'workspace' | 'notifications' | 'account' | 'data';
+
+function SettingToggle({
+  label,
+  description,
+  checked,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <div
+      className={`flex items-start justify-between gap-4 py-3 border-b border-border last:border-0 ${
+        disabled ? 'opacity-60' : ''
+      }`}
+    >
+      <div>
+        <h4 className="text-xs font-semibold text-text-primary">{label}</h4>
+        <p className="text-[11px] text-text-secondary mt-0.5">{description}</p>
+      </div>
+      <input
+        type="checkbox"
+        aria-label={label}
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+        className="w-4 h-4 mt-0.5 accent-[var(--df-accent)] cursor-pointer disabled:cursor-not-allowed"
+      />
+    </div>
+  );
+}
 
 export function SettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -42,7 +83,7 @@ export function SettingsPage() {
 
   const initialTab = (searchParams.get('tab') as SettingsTab) || 'appearance';
   const [tab, setTab] = useState<SettingsTab>(
-    ['appearance', 'workspace', 'account', 'data'].includes(initialTab)
+    ['appearance', 'workspace', 'notifications', 'account', 'data'].includes(initialTab)
       ? initialTab
       : 'appearance'
   );
@@ -67,6 +108,7 @@ export function SettingsPage() {
 
   // Data management state
   const [clearSampleConfirm, setClearSampleConfirm] = useState(false);
+  const [notificationBusy, setNotificationBusy] = useState(false);
   const [pendingImport, setPendingImport] = useState<BackupPayload | null>(null);
   const [importError, setImportError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -236,6 +278,12 @@ export function SettingsPage() {
         'success',
         `Restored ${res.counts.projects} projects, ${res.counts.tasks} tasks, ${res.counts.notes} notes`
       );
+      if (res.unlinkedReferences > 0) {
+        notify(
+          'info',
+          `${res.unlinkedReferences} item(s) referenced missing projects or folders and were imported without that link`
+        );
+      }
     } catch (err) {
       notify('error', err instanceof Error ? err.message : 'Import failed');
     } finally {
@@ -280,6 +328,7 @@ export function SettingsPage() {
   const tabs: Array<{ id: SettingsTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'appearance', label: 'Appearance', icon: Palette },
     { id: 'workspace', label: 'Workspace', icon: Layers },
+    { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'account', label: 'Account', icon: User },
     { id: 'data', label: 'Data & Backup', icon: Database },
   ];
@@ -371,6 +420,58 @@ export function SettingsPage() {
                   {c.name}
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-border">
+            <div>
+              <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                Date format
+              </label>
+              <select
+                value={profile?.dateFormat ?? 'MMM_D'}
+                onChange={(e) =>
+                  void updateProfile({
+                    dateFormat: e.target.value as NonNullable<
+                      typeof profile
+                    >['dateFormat'],
+                  })
+                }
+                className="w-full h-9 px-2.5 rounded-lg bg-elevated border border-border text-xs text-text-primary focus:border-accent focus:outline-none"
+              >
+                {DATE_FORMAT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[11px] text-text-muted mt-1">
+                Used for due dates and deadlines throughout the app.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                Default task priority
+              </label>
+              <select
+                value={profile?.defaultTaskPriority ?? 'MEDIUM'}
+                onChange={(e) =>
+                  void updateProfile({
+                    defaultTaskPriority: e.target.value as TaskPriority,
+                  })
+                }
+                className="w-full h-9 px-2.5 rounded-lg bg-elevated border border-border text-xs text-text-primary focus:border-accent focus:outline-none"
+              >
+                {Object.entries(TASK_PRIORITY_META).map(([key, meta]) => (
+                  <option key={key} value={key}>
+                    {meta.label}
+                  </option>
+                ))}
+              </select>
+              <p className="text-[11px] text-text-muted mt-1">
+                Pre-selected when you create a new task.
+              </p>
             </div>
           </div>
 
@@ -504,6 +605,59 @@ export function SettingsPage() {
               </Button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Notifications */}
+      {tab === 'notifications' && (
+        <div className="rounded-xl bg-surface border border-border p-5 shadow-df-sm">
+          <div>
+            <h3 className="text-sm font-semibold text-text-primary">
+              In-App Reminders
+            </h3>
+            <p className="text-xs text-text-secondary mt-0.5">
+              Deskflow shows deadline reminders inside the app only. No browser
+              notifications are sent without your permission.
+            </p>
+          </div>
+
+          <div className="mt-3">
+            <SettingToggle
+              label="Enable notifications"
+              description="Generate reminders for upcoming and overdue task deadlines."
+              checked={profile?.notificationsEnabled ?? true}
+              onChange={(next) => {
+                setNotificationBusy(true);
+                void updateProfile({ notificationsEnabled: next })
+                  .catch(() => notify('error', 'Could not update notification settings'))
+                  .finally(() => setNotificationBusy(false));
+              }}
+            />
+            <SettingToggle
+              label="Deadlines due soon"
+              description="Notify when a task is due within the next two days."
+              checked={profile?.notifyDueSoon ?? true}
+              disabled={!(profile?.notificationsEnabled ?? true) || notificationBusy}
+              onChange={(next) => {
+                setNotificationBusy(true);
+                void updateProfile({ notifyDueSoon: next })
+                  .catch(() => notify('error', 'Could not update notification settings'))
+                  .finally(() => setNotificationBusy(false));
+              }}
+            />
+            <SettingToggle
+              label="Overdue tasks"
+              description="Notify when an open task has passed its due date."
+              checked={profile?.notifyOverdue ?? true}
+              disabled={!(profile?.notificationsEnabled ?? true) || notificationBusy}
+              onChange={(next) => {
+                setNotificationBusy(true);
+                void updateProfile({ notifyOverdue: next })
+                  .catch(() => notify('error', 'Could not update notification settings'))
+                  .finally(() => setNotificationBusy(false));
+              }}
+            />
+          </div>
         </div>
       )}
 

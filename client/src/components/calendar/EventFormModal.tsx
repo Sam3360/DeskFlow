@@ -134,10 +134,14 @@ export function EventFormModal({
           )}
 
           <div>
-            <label className="block text-xs font-medium text-text-secondary mb-1.5">
+            <label
+              htmlFor="event-title"
+              className="block text-xs font-medium text-text-secondary mb-1.5"
+            >
               Title *
             </label>
             <input
+              id="event-title"
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -149,10 +153,14 @@ export function EventFormModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-text-secondary mb-1.5">
+              <label
+                htmlFor="event-date"
+                className="block text-xs font-medium text-text-secondary mb-1.5"
+              >
                 Date *
               </label>
               <input
+                id="event-date"
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
@@ -177,10 +185,14 @@ export function EventFormModal({
           {!allDay && (
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                <label
+                  htmlFor="event-start-time"
+                  className="block text-xs font-medium text-text-secondary mb-1.5"
+                >
                   Start time
                 </label>
                 <input
+                  id="event-start-time"
                   type="time"
                   value={startTime}
                   onChange={(e) => setStartTime(e.target.value)}
@@ -188,10 +200,14 @@ export function EventFormModal({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-text-secondary mb-1.5">
+                <label
+                  htmlFor="event-end-time"
+                  className="block text-xs font-medium text-text-secondary mb-1.5"
+                >
                   End time
                 </label>
                 <input
+                  id="event-end-time"
                   type="time"
                   value={endTime}
                   onChange={(e) => setEndTime(e.target.value)}
@@ -203,10 +219,14 @@ export function EventFormModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-text-secondary mb-1.5">
+              <label
+                htmlFor="event-location"
+                className="block text-xs font-medium text-text-secondary mb-1.5"
+              >
                 Location / Link
               </label>
               <input
+                id="event-location"
                 type="text"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
@@ -216,10 +236,14 @@ export function EventFormModal({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-text-secondary mb-1.5">
+              <label
+                htmlFor="event-project"
+                className="block text-xs font-medium text-text-secondary mb-1.5"
+              >
                 Project
               </label>
               <select
+                id="event-project"
                 value={projectId}
                 onChange={(e) => setProjectId(e.target.value)}
                 className="w-full h-9 px-2.5 rounded-lg bg-elevated border border-border text-xs text-text-primary focus:border-accent focus:outline-none"
@@ -235,10 +259,14 @@ export function EventFormModal({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-text-secondary mb-1.5">
+            <label
+              htmlFor="event-description"
+              className="block text-xs font-medium text-text-secondary mb-1.5"
+            >
               Description
             </label>
             <textarea
+              id="event-description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={2}

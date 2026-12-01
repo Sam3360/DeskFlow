@@ -5,6 +5,7 @@ import request from 'supertest';
 import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { addDays, todayStr } from '../../shared/dates.js';
 
 describe('Deskflow API integration tests', () => {
   const testDbPath = path.join(
@@ -21,20 +22,25 @@ describe('Deskflow API integration tests', () => {
     });
     await prisma.$connect();
 
-    const migrationSql = fs.readFileSync(
-      path.resolve(
-        process.cwd(),
-        'prisma/migrations/20261201131738_init/migration.sql'
-      ),
-      'utf-8'
-    );
-    const statements = migrationSql
-      .split(/;\s*\r?\n/)
-      .map((s) => s.trim())
-      .filter(Boolean);
+    // Apply every migration in order so the test schema matches production.
+    const migrationsRoot = path.resolve(process.cwd(), 'prisma/migrations');
+    const migrationDirs = fs
+      .readdirSync(migrationsRoot, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
 
-    for (const stmt of statements) {
-      await prisma.$executeRawUnsafe(`${stmt};`);
+    for (const dir of migrationDirs) {
+      const sqlPath = path.join(migrationsRoot, dir, 'migration.sql');
+      if (!fs.existsSync(sqlPath)) continue;
+      const migrationSql = fs.readFileSync(sqlPath, 'utf-8');
+      const statements = migrationSql
+        .split(/;\s*\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      for (const stmt of statements) {
+        await prisma.$executeRawUnsafe(`${stmt};`);
+      }
     }
 
     app = createApp(prisma);
@@ -314,5 +320,170 @@ describe('Deskflow API integration tests', () => {
     expect(imported.body.imported).toBe(true);
     expect(imported.body.counts.projects).toBe(exported.body.projects.length);
     expect(imported.body.counts.tasks).toBe(exported.body.tasks.length);
+  });
+
+  it('schedules the next recurring occurrence once without duplicating it', async () => {
+    const dueDate = addDays(todayStr(), 1);
+    const created = await request(app)
+      .post('/api/tasks')
+      .send({
+        workspaceId,
+        title: 'Daily planning review',
+        dueDate,
+        recurrence: 'DAILY',
+        subtasks: [{ title: 'Check inbox', completed: true }],
+      })
+      .expect(201);
+
+    expect(created.body.task.recurrence).toBe('DAILY');
+    expect(created.body.task.seriesId).toBeTruthy();
+
+    const completed = await request(app)
+      .patch(`/api/tasks/${created.body.task.id}`)
+      .send({ status: 'DONE' })
+      .expect(200);
+
+    expect(completed.body.nextOccurrence).toBeTruthy();
+    expect(completed.body.nextOccurrence.dueDate).toBe(addDays(dueDate, 1));
+    expect(completed.body.nextOccurrence.status).toBe('TODO');
+    expect(completed.body.nextOccurrence.completedAt).toBeNull();
+    expect(completed.body.nextOccurrence.subtasks[0].completed).toBe(false);
+
+    // Reopening and completing again must not create a second copy
+    await request(app)
+      .patch(`/api/tasks/${created.body.task.id}`)
+      .send({ status: 'TODO' })
+      .expect(200);
+    const completedAgain = await request(app)
+      .patch(`/api/tasks/${created.body.task.id}`)
+      .send({ status: 'DONE' })
+      .expect(200);
+    expect(completedAgain.body.nextOccurrence).toBeNull();
+
+    const list = await request(app)
+      .get(`/api/tasks?workspaceId=${workspaceId}&search=Daily planning review`)
+      .expect(200);
+    expect(list.body.tasks).toHaveLength(2);
+  });
+
+  it('duplicates, archives, and filters tasks by label and due window', async () => {
+    const today = todayStr();
+    const created = await request(app)
+      .post('/api/tasks')
+      .send({
+        workspaceId,
+        title: 'Filter target task',
+        dueDate: today,
+        tags: ['focus'],
+      })
+      .expect(201);
+
+    const duplicated = await request(app)
+      .post(`/api/tasks/${created.body.task.id}/duplicate`)
+      .expect(201);
+    expect(duplicated.body.task.title).toBe('Filter target task (copy)');
+    expect(duplicated.body.task.recurrence).toBe('NONE');
+
+    await request(app)
+      .patch(`/api/tasks/${duplicated.body.task.id}`)
+      .send({ archived: true })
+      .expect(200);
+
+    const active = await request(app)
+      .get(`/api/tasks?workspaceId=${workspaceId}&search=Filter target task`)
+      .expect(200);
+    expect(active.body.tasks).toHaveLength(1);
+
+    const archived = await request(app)
+      .get(
+        `/api/tasks?workspaceId=${workspaceId}&search=Filter target task&archived=true`
+      )
+      .expect(200);
+    expect(archived.body.tasks).toHaveLength(1);
+    expect(archived.body.tasks[0].archived).toBe(true);
+
+    const filtered = await request(app)
+      .get(
+        `/api/tasks?workspaceId=${workspaceId}&due=today&tag=focus&search=Filter target`
+      )
+      .expect(200);
+    expect(filtered.body.tasks).toHaveLength(1);
+    expect(filtered.body.tasks[0].tags).toContain('focus');
+  });
+
+  it('generates deduplicated in-app notifications and honours preferences', async () => {
+    await request(app)
+      .post('/api/tasks')
+      .send({
+        workspaceId,
+        title: 'Notification overdue item',
+        dueDate: addDays(todayStr(), -2),
+      })
+      .expect(201);
+
+    const first = await request(app)
+      .get(`/api/notifications?workspaceId=${workspaceId}`)
+      .expect(200);
+    const overdueOnes = first.body.notifications.filter(
+      (n: { message: string }) => n.message.includes('Notification overdue item')
+    );
+    expect(overdueOnes).toHaveLength(1);
+    expect(overdueOnes[0].type).toBe('OVERDUE');
+    expect(first.body.unreadCount).toBeGreaterThanOrEqual(1);
+
+    // Repeated polling must not duplicate notifications
+    const second = await request(app)
+      .get(`/api/notifications?workspaceId=${workspaceId}`)
+      .expect(200);
+    expect(
+      second.body.notifications.filter((n: { message: string }) =>
+        n.message.includes('Notification overdue item')
+      )
+    ).toHaveLength(1);
+
+    // Disabling overdue reminders stops new notifications for another overdue task
+    await request(app)
+      .patch('/api/profile')
+      .send({ notifyOverdue: false })
+      .expect(200);
+    await request(app)
+      .post('/api/tasks')
+      .send({
+        workspaceId,
+        title: 'Second overdue without reminders',
+        dueDate: addDays(todayStr(), -3),
+      })
+      .expect(201);
+    const third = await request(app)
+      .get(`/api/notifications?workspaceId=${workspaceId}`)
+      .expect(200);
+    expect(
+      third.body.notifications.filter((n: { message: string }) =>
+        n.message.includes('Second overdue without reminders')
+      )
+    ).toHaveLength(0);
+
+    await request(app)
+      .patch('/api/profile')
+      .send({ notifyOverdue: true })
+      .expect(200);
+
+    // Let the feed catch up first so read-all covers every generated reminder
+    await request(app)
+      .get(`/api/notifications?workspaceId=${workspaceId}`)
+      .expect(200);
+
+    await request(app)
+      .post(`/api/notifications/read-all?workspaceId=${workspaceId}`)
+      .expect(200);
+    const readFeed = await request(app)
+      .get(`/api/notifications?workspaceId=${workspaceId}`)
+      .expect(200);
+    expect(readFeed.body.unreadCount).toBe(0);
+
+    const cleared = await request(app)
+      .delete(`/api/notifications?workspaceId=${workspaceId}`)
+      .expect(200);
+    expect(cleared.body.deletedCount).toBeGreaterThan(0);
   });
 });

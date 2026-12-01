@@ -21,7 +21,7 @@ import {
   isOverdue,
   todayStr,
 } from '@shared/dates';
-import type { DashboardData, Project, Task } from '@shared/types';
+import type { DashboardData, Note, Project, Task } from '@shared/types';
 import { api } from '@/lib/api';
 import { TASK_PRIORITY_META } from '@/lib/constants';
 import { useDeskflow } from '@/context/DeskflowContext';
@@ -54,6 +54,7 @@ export function OverviewPage() {
   const navigate = useNavigate();
   const {
     profile,
+    activeWorkspace,
     activeWorkspaceId,
     dataVersion,
     bumpDataVersion,
@@ -219,6 +220,89 @@ export function OverviewPage() {
             </div>
           );
         })}
+      </div>
+
+      {/* Weekly overview + Recent notes */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <section className="rounded-xl bg-surface border border-border p-5 shadow-df-sm">
+          <h3 className="text-sm font-semibold text-text-primary">This Week</h3>
+          <p className="text-xs text-text-muted mt-0.5">
+            Completed, created, and due in {activeWorkspace?.name ?? 'this workspace'}
+          </p>
+          <div className="grid grid-cols-2 gap-3 mt-4">
+            {[
+              { label: 'Completed', value: data.weekOverview.completedThisWeek },
+              { label: 'Created', value: data.weekOverview.createdThisWeek },
+              { label: 'Due', value: data.weekOverview.dueThisWeek },
+              { label: 'Day streak', value: data.weekOverview.activeStreakDays },
+            ].map((metric) => (
+              <div
+                key={metric.label}
+                className="rounded-lg bg-elevated/50 border border-border px-3 py-2.5"
+              >
+                <p className="text-[11px] text-text-secondary">{metric.label}</p>
+                <p className="text-lg font-semibold text-text-primary tabular-nums mt-0.5">
+                  {metric.value}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="lg:col-span-2 rounded-xl bg-surface border border-border p-5 shadow-df-sm">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-sm font-semibold text-text-primary">Recent Notes</h3>
+              <p className="text-xs text-text-muted mt-0.5">
+                Your most recently edited notes
+              </p>
+            </div>
+            <Link
+              to="/notes"
+              className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline"
+            >
+              All notes <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+
+          {data.recentNotes.length === 0 ? (
+            <EmptyState
+              compact
+              icon={FileText}
+              title="No notes yet"
+              description="Capture meeting notes, plans, and reference material in one place."
+              action={
+                <Button size="sm" variant="secondary" onClick={handleQuickCreateNote}>
+                  <Plus className="w-3.5 h-3.5" />
+                  Create note
+                </Button>
+              }
+            />
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {data.recentNotes.map((note: Note) => (
+                <Link
+                  key={note.id}
+                  to={`/notes?noteId=${note.id}`}
+                  className="block p-3 rounded-lg bg-elevated/40 hover:bg-hover border border-border transition-colors"
+                >
+                  <p className="text-xs font-medium text-text-primary truncate">
+                    {note.title}
+                  </p>
+                  <p className="text-[11px] text-text-muted mt-1 line-clamp-2">
+                    {note.plainText.trim() || 'Empty note'}
+                  </p>
+                  <div className="flex items-center justify-between gap-2 mt-2 text-[10px] text-text-muted">
+                    <span className="truncate">{note.project?.name ?? 'Personal'}</span>
+                    <span className="shrink-0">
+                      {formatDisplayDate(note.updatedAt.slice(0, 10))}
+                    </span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
 
       {/* Main Grid */}

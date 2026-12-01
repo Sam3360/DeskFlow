@@ -1,10 +1,17 @@
 import { Router } from 'express';
 import type { PrismaClient } from '@prisma/client';
-import { isOverdue, todayStr } from '../../../shared/dates.js';
+import {
+  addDays,
+  isOverdue,
+  startOfWeek,
+  toDateStr,
+  todayStr,
+} from '../../../shared/dates.js';
 import { resolveWorkspaceId } from '../db.js';
 import { asyncHandler } from '../lib/errors.js';
 import {
   serializeActivity,
+  serializeNote,
   serializeProject,
   serializeTask,
 } from '../lib/serializers.js';
@@ -22,21 +29,31 @@ export function createDashboardRouter(client: PrismaClient) {
 
       const today = todayStr();
 
-      const [tasks, projects, activities] = await Promise.all([
+      const [tasks, projects, activities, notes, workspace] = await Promise.all([
         client.task.findMany({
-          where: { workspaceId },
+          where: { workspaceId, archived: false },
           include: { project: true, subtasks: true },
           orderBy: [{ dueDate: 'asc' }, { createdAt: 'desc' }],
         }),
         client.project.findMany({
           where: { workspaceId },
-          include: { tasks: { select: { status: true } } },
+          include: { tasks: { select: { status: true, archived: true } } },
           orderBy: { updatedAt: 'desc' },
         }),
         client.activityLog.findMany({
           where: { workspaceId },
           orderBy: { createdAt: 'desc' },
           take: 12,
+        }),
+        client.note.findMany({
+          where: { workspaceId, archived: false },
+          include: { project: true },
+          orderBy: { updatedAt: 'desc' },
+          take: 4,
+        }),
+        client.workspace.findUnique({
+          where: { id: workspaceId },
+          select: { weekStartsOn: true },
         }),
       ]);
 
@@ -74,6 +91,34 @@ export function createDashboardRouter(client: PrismaClient) {
       const hasSampleData =
         tasks.some((t) => t.isSample) || projects.some((p) => p.isSample);
 
+      const weekStart = startOfWeek(today, workspace?.weekStartsOn ?? 1);
+      const weekEnd = addDays(weekStart, 6);
+      const completedThisWeek = tasks.filter(
+        (t) => t.completedAt && toDateStr(t.completedAt) >= weekStart
+      ).length;
+      const createdThisWeek = tasks.filter(
+        (t) => toDateStr(t.createdAt) >= weekStart
+      ).length;
+      const dueThisWeek = tasks.filter(
+        (t) =>
+          t.dueDate &&
+          t.dueDate >= weekStart &&
+          t.dueDate <= weekEnd &&
+          t.status !== 'DONE' &&
+          t.status !== 'CANCELLED'
+      ).length;
+
+      const completedDaySet = new Set(
+        tasks.filter((t) => t.completedAt).map((t) => toDateStr(t.completedAt as Date))
+      );
+      let activeStreakDays = 0;
+      let streakCursor = completedDaySet.has(today) ? today : addDays(today, -1);
+      for (let i = 0; i < 365; i++) {
+        if (!completedDaySet.has(streakCursor)) break;
+        activeStreakDays += 1;
+        streakCursor = addDays(streakCursor, -1);
+      }
+
       res.json({
         stats: {
           totalTasks,
@@ -86,6 +131,13 @@ export function createDashboardRouter(client: PrismaClient) {
         todayTasks,
         upcomingDeadlines,
         projectProgress,
+        recentNotes: notes.map(serializeNote),
+        weekOverview: {
+          completedThisWeek,
+          createdThisWeek,
+          dueThisWeek,
+          activeStreakDays,
+        },
         recentActivity: activities.map(serializeActivity),
         hasSampleData,
       });

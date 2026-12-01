@@ -1,10 +1,12 @@
 import type {
   AnalyticsData,
+  AppNotification,
   BackupPayload,
   CalendarEvent,
   DashboardData,
   Note,
   NoteFolder,
+  NotificationFeed,
   Project,
   SearchResults,
   Subtask,
@@ -139,6 +141,9 @@ export const api = {
     search?: string;
     sortBy?: string;
     sortDir?: string;
+    due?: string;
+    tag?: string;
+    archived?: boolean;
   }) => request<{ tasks: Task[] }>(`/api/tasks${qs(params)}`),
 
   createTask: (data: Record<string, unknown>) =>
@@ -148,10 +153,13 @@ export const api = {
     }),
 
   updateTask: (id: string, data: Record<string, unknown>) =>
-    request<{ task: Task }>(`/api/tasks/${id}`, {
+    request<{ task: Task; nextOccurrence: Task | null }>(`/api/tasks/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(data),
     }),
+
+  duplicateTask: (id: string) =>
+    request<{ task: Task }>(`/api/tasks/${id}/duplicate`, { method: 'POST' }),
 
   deleteTask: (id: string) =>
     request<{ deleted: boolean }>(`/api/tasks/${id}`, { method: 'DELETE' }),
@@ -259,8 +267,35 @@ export const api = {
     request<{
       imported: boolean;
       counts: { projects: number; tasks: number; notes: number; events: number };
+      unlinkedReferences: number;
     }>(`/api/data/import${qs({ workspaceId })}`, {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+
+  // Notifications
+  getNotifications: (workspaceId: string) =>
+    request<NotificationFeed>(`/api/notifications${qs({ workspaceId })}`),
+
+  markNotificationRead: (id: string, workspaceId: string) =>
+    request<{ notification: AppNotification }>(
+      `/api/notifications/${id}/read${qs({ workspaceId })}`,
+      { method: 'PATCH' }
+    ),
+
+  markAllNotificationsRead: (workspaceId: string) =>
+    request<{ updatedCount: number }>(
+      `/api/notifications/read-all${qs({ workspaceId })}`,
+      { method: 'POST' }
+    ),
+
+  deleteNotification: (id: string, workspaceId: string) =>
+    request<{ deleted: boolean }>(`/api/notifications/${id}${qs({ workspaceId })}`, {
+      method: 'DELETE',
+    }),
+
+  clearNotifications: (workspaceId: string) =>
+    request<{ deletedCount: number }>(`/api/notifications${qs({ workspaceId })}`, {
+      method: 'DELETE',
     }),
 };

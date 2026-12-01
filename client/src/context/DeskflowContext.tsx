@@ -7,6 +7,7 @@ import React, {
   useState,
 } from 'react';
 import type { TaskStatus, ThemePreference, UserProfile, Workspace } from '@shared/types';
+import { setDateFormatPreference } from '@shared/dates';
 import { api } from '@/lib/api';
 import { ToastContainer, type ToastItem } from '@/components/ui/ToastContainer';
 
@@ -111,6 +112,7 @@ export function DeskflowProvider({ children }: { children: React.ReactNode }) {
       setActiveWorkspaceId(data.activeWorkspaceId);
       setHasSampleData(data.hasSampleData);
       applyThemeAndAccent(data.profile.theme, data.profile.accentColor);
+      setDateFormatPreference(data.profile.dateFormat);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to connect to Deskflow server'
@@ -137,6 +139,7 @@ export function DeskflowProvider({ children }: { children: React.ReactNode }) {
     const { profile: updated } = await api.updateProfile(patch);
     setProfile(updated);
     applyThemeAndAccent(updated.theme, updated.accentColor);
+    setDateFormatPreference(updated.dateFormat);
     return updated;
   }, []);
 

@@ -3,6 +3,7 @@ import type {
   CalendarEvent as PrismaCalendarEvent,
   Note as PrismaNote,
   NoteFolder as PrismaNoteFolder,
+  Notification as PrismaNotification,
   Project as PrismaProject,
   Subtask as PrismaSubtask,
   Task as PrismaTask,
@@ -13,6 +14,7 @@ import type {
   ActivityAction,
   ActivityEntityType,
   ActivityLog,
+  AppNotification,
   CalendarEvent,
   Note,
   NoteFolder,
@@ -48,6 +50,11 @@ export function serializeProfile(p: PrismaUserProfile): UserProfile {
     theme: p.theme as ThemePreference,
     accentColor: p.accentColor,
     sidebarCollapsed: p.sidebarCollapsed,
+    dateFormat: p.dateFormat as UserProfile['dateFormat'],
+    defaultTaskPriority: p.defaultTaskPriority as TaskPriority,
+    notificationsEnabled: p.notificationsEnabled,
+    notifyDueSoon: p.notifyDueSoon,
+    notifyOverdue: p.notifyOverdue,
     onboardingCompleted: p.onboardingCompleted,
     onboardingDismissed: p.onboardingDismissed,
     activeWorkspaceId: p.activeWorkspaceId,
@@ -84,10 +91,12 @@ export function serializeProjectSummary(
 }
 
 export function serializeProject(
-  p: PrismaProject & { tasks?: Array<{ status: string }> }
+  p: PrismaProject & { tasks?: Array<{ status: string; archived?: boolean }> }
 ): Project {
-  // Exclude cancelled tasks from progress denominator unless all tasks are cancelled
-  const activeTasks = (p.tasks ?? []).filter((t) => t.status !== 'CANCELLED');
+  // Archived and cancelled tasks are not active work, so they do not skew progress
+  const activeTasks = (p.tasks ?? []).filter(
+    (t) => t.status !== 'CANCELLED' && !t.archived
+  );
   const taskCount = activeTasks.length;
   const completedTaskCount = activeTasks.filter((t) => t.status === 'DONE').length;
   const progress =
@@ -142,6 +151,9 @@ export function serializeTask(
     dueTime: t.dueTime,
     tags: safeJsonParse<string[]>(t.tags, []),
     position: t.position,
+    recurrence: t.recurrence as Task['recurrence'],
+    seriesId: t.seriesId,
+    archived: t.archived,
     completedAt: t.completedAt ? t.completedAt.toISOString() : null,
     isSample: t.isSample,
     createdAt: t.createdAt.toISOString(),
@@ -210,6 +222,22 @@ export function serializeEvent(
     isSample: e.isSample,
     createdAt: e.createdAt.toISOString(),
     updatedAt: e.updatedAt.toISOString(),
+  };
+}
+
+export function serializeNotification(
+  n: PrismaNotification
+): AppNotification {
+  return {
+    id: n.id,
+    workspaceId: n.workspaceId,
+    type: n.type as AppNotification['type'],
+    title: n.title,
+    message: n.message,
+    entityType: n.entityType as AppNotification['entityType'],
+    entityId: n.entityId,
+    read: n.read,
+    createdAt: n.createdAt.toISOString(),
   };
 }
 

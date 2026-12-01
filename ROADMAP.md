@@ -1,87 +1,97 @@
 # Deskflow Roadmap
 
-This roadmap outlines the planned development of Deskflow. Priorities may change as the project evolves.
+This roadmap reflects what is implemented today and what remains. It is a living document.
 
 ## Current Status
 
-<badge color="success">Core application working</badge>
+Deskflow is a working single-user, local-first productivity app. Tasks, projects, notes, calendar, Kanban, analytics, search, notifications, settings, and backup/restore run end to end against SQLite, with type checks, lint, tests, and a production build passing.
 
-The initial version of Deskflow is functional, with its main productivity features implemented.
+## Completed
 
-### Completed
+### Core
 
-- [x] Dashboard
-- [x] Task management
-- [x] Project management
-- [x] Kanban board
-- [x] Notes
-- [x] Calendar
-- [x] Productivity analytics
-- [x] Global search
-- [x] Application settings
-- [x] Data import and export
-- [x] Backend API
-- [x] SQLite database integration
-- [x] Initial automated test suite
-- [x] Development and production build setup
+- [x] Single-user profile and multiple workspaces
+- [x] SQLite database with Prisma migrations
+- [x] REST API with Zod validation, consistent error payloads, and correct status codes
+- [x] Responsive application shell, navigation, and route-level code splitting
 
-## Phase 1: Stability & Polish
+### Tasks
 
-- [ ] Improve error handling across the application
-- [ ] Add loading and empty states where needed
-- [ ] Improve form validation and feedback
-- [ ] Review responsive layouts
-- [ ] Improve accessibility and keyboard navigation
-- [ ] Optimise application performance
-- [ ] Review database handling and data consistency
+- [x] Task CRUD with description, status, priority, dates, project, labels, and subtasks
+- [x] Complete/reopen, duplicate, archive, and bulk actions
+- [x] Quick filters (today, upcoming, overdue, completed, archived), label filter, sorting, search
+- [x] Recurring tasks (daily, weekly, monthly) with deduplicated next-occurrence generation
+- [x] List, grid, and Kanban task views
 
-## Phase 2: Productivity Improvements
+### Projects
 
-- [ ] Recurring tasks
-- [ ] Task dependencies
-- [ ] Custom task labels and filters
-- [ ] More calendar views
-- [ ] Improved task sorting
-- [ ] Better project progress tracking
-- [ ] Expanded analytics and reporting
+- [x] Project CRUD, archiving, statuses, colour/icon, start and target dates
+- [x] Task and note views per project
+- [x] Progress computed from active tasks; deleting a project keeps its tasks
 
-## Phase 3: User Experience
+### Kanban
 
-- [ ] Keyboard shortcuts
-- [ ] Customisable dashboard widgets
-- [ ] Improved global search
-- [ ] More personalisation options
-- [ ] Better navigation between workspace sections
-- [ ] Additional themes
+- [x] Drag-and-drop across status columns with optimistic updates and rollback
+- [x] Keyboard-accessible card movement, add-in-column, edit, and delete
 
-## Phase 4: Advanced Features
+### Notes and Calendar
 
-- [ ] Notifications and reminders
-- [ ] Attachments for tasks and notes
-- [ ] Activity history
-- [ ] Advanced data export options
-- [ ] Workspace backup and restore improvements
-- [ ] Optional cloud synchronisation
+- [x] Rich-text notes with autosave, saving status, folders, labels, pinning, and archiving
+- [x] Calendar month/week/day views, tasks and events, date navigation
+- [x] Create tasks from a date; open entries directly; timezone-safe date handling
 
-## Phase 5: Long-Term Ideas
+### Insight and Productivity
 
-- [ ] Multi-user workspaces
-- [ ] Collaboration features
-- [ ] Shared projects and task assignments
-- [ ] Real-time updates
-- [ ] Integrations with external productivity tools
+- [x] Dashboard from live data: today, upcoming, weekly overview, project progress, recent notes, activity
+- [x] Analytics: trend, completion rate, status/priority breakdown, project progress, date ranges
+- [x] Global search across tasks, projects, notes, and events with keyboard navigation
+- [x] In-app notifications for due-soon and overdue tasks, deduplicated, with read/clear and preferences
+- [x] Settings that change behaviour: theme, accent, date format, default priority, week start, notifications
+
+### Data and Quality
+
+- [x] Validated JSON export/restore with confirmation and unlinked-reference reporting
+- [x] Sample data loading/removal isolated from user data
+- [x] Unit, API integration, and component tests
+- [x] TypeScript checks, ESLint, production build, and graceful server shutdown
+- [x] Responsive layouts and accessibility pass (labels, focus states, ARIA, keyboard paths)
+
+## Remaining Improvements
+
+### Data and workflow
+
+- [ ] Persist manual ordering within a Kanban column (drag across columns persists today; order inside a column does not)
+- [ ] CSV export per entity (tasks, projects, notes) in addition to the full JSON backup
+- [ ] Merge-mode import with a dry-run preview instead of full-workspace replacement
+- [ ] Task dependencies and blocked-by relationships
+- [ ] More flexible recurrence rules (specific weekdays, end dates, every N days)
+- [ ] File attachments for tasks and notes
+
+### Platform
+
+- [ ] Optional authentication and multi-user workspaces with per-user data scoping
+- [ ] Optional cloud sync and collaboration
+- [ ] Desktop/OS notifications with explicit user opt-in
+- [ ] Offline-first client cache
+- [ ] Postgres option for hosted deployments
+
+### Engineering
+
+- [ ] End-to-end browser tests in CI
+- [ ] Migrate the deprecated `environmentMatchGlobs` Vitest option to `test.projects`
+- [ ] Associate the remaining settings-tab labels programmatically (task, project, and event forms are already labelled)
+- [ ] Structured server logging and request tracing
+- [ ] Additional keyboard shortcuts beyond the search palette
 
 ---
 
 ## Development Philosophy
 
-Deskflow will focus on:
-
-- **Reliability:** Features should work consistently.
-- **Simplicity:** Keep the interface easy to understand.
-- **Performance:** Avoid unnecessary complexity and overhead.
-- **Privacy:** Keep users in control of their data.
-- **Usability:** Make everyday productivity tasks straightforward.
+- **Reliability:** features work consistently and failures are visible.
+- **Simplicity:** keep the interface easy to understand.
+- **Performance:** avoid unnecessary work, split bundles, and query efficiently.
+- **Privacy:** the user's data stays in their own database.
+- **Usability:** everyday productivity tasks are straightforward.
 
 ## Contributing
 

@@ -110,10 +110,14 @@ export function ProjectFormModal({
         )}
 
         <div>
-          <label className="block text-xs font-medium text-text-secondary mb-1.5">
+          <label
+            htmlFor="project-name"
+            className="block text-xs font-medium text-text-secondary mb-1.5"
+          >
             Project name *
           </label>
           <input
+            id="project-name"
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -124,10 +128,14 @@ export function ProjectFormModal({
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-text-secondary mb-1.5">
+          <label
+            htmlFor="project-description"
+            className="block text-xs font-medium text-text-secondary mb-1.5"
+          >
             Description
           </label>
           <textarea
+            id="project-description"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             rows={3}
@@ -185,10 +193,14 @@ export function ProjectFormModal({
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label className="block text-xs font-medium text-text-secondary mb-1.5">
+            <label
+              htmlFor="project-status"
+              className="block text-xs font-medium text-text-secondary mb-1.5"
+            >
               Status
             </label>
             <select
+              id="project-status"
               value={status}
               onChange={(e) => setStatus(e.target.value as ProjectStatus)}
               className="w-full h-9 px-2.5 rounded-lg bg-elevated border border-border text-xs text-text-primary focus:border-accent focus:outline-none"
@@ -202,10 +214,14 @@ export function ProjectFormModal({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-text-secondary mb-1.5">
+            <label
+              htmlFor="project-start-date"
+              className="block text-xs font-medium text-text-secondary mb-1.5"
+            >
               Start date
             </label>
             <input
+              id="project-start-date"
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
@@ -214,10 +230,14 @@ export function ProjectFormModal({
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-text-secondary mb-1.5">
+            <label
+              htmlFor="project-target-date"
+              className="block text-xs font-medium text-text-secondary mb-1.5"
+            >
               Target deadline
             </label>
             <input
+              id="project-target-date"
               type="date"
               value={targetDate}
               onChange={(e) => setTargetDate(e.target.value)}

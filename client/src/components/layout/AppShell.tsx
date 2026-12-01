@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import type { Project } from '@shared/types';
 import { api } from '@/lib/api';
@@ -10,6 +10,7 @@ import { ProjectFormModal } from '@/components/projects/ProjectFormModal';
 import { CommandPaletteModal } from '@/components/search/CommandPaletteModal';
 import { TaskFormModal } from '@/components/tasks/TaskFormModal';
 import { Button } from '@/components/ui/Button';
+import { PageSkeleton } from '@/components/ui/Skeleton';
 
 export function AppShell() {
   const {
@@ -90,7 +91,9 @@ export function AppShell() {
         <TopBar />
         <main className="flex-1 p-4 sm:p-6 overflow-y-auto">
           <div className="max-w-7xl mx-auto">
-            <Outlet />
+            <Suspense fallback={<PageSkeleton />}>
+              <Outlet />
+            </Suspense>
           </div>
         </main>
       </div>

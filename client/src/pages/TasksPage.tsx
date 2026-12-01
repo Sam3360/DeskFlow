@@ -24,6 +24,17 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 
+type QuickFilter = 'ALL' | 'TODAY' | 'UPCOMING' | 'OVERDUE' | 'COMPLETED' | 'ARCHIVED';
+
+const QUICK_FILTERS: Array<{ id: QuickFilter; label: string }> = [
+  { id: 'ALL', label: 'All' },
+  { id: 'TODAY', label: 'Today' },
+  { id: 'UPCOMING', label: 'Upcoming' },
+  { id: 'OVERDUE', label: 'Overdue' },
+  { id: 'COMPLETED', label: 'Completed' },
+  { id: 'ARCHIVED', label: 'Archived' },
+];
+
 export function TasksPage() {
   const { activeWorkspace, activeWorkspaceId, dataVersion, bumpDataVersion, notify } =
     useDeskflow();
@@ -39,6 +50,9 @@ export function TasksPage() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [priorityFilter, setPriorityFilter] = useState('ALL');
   const [projectFilter, setProjectFilter] = useState('ALL');
+  const [quickFilter, setQuickFilter] = useState<QuickFilter>('ALL');
+  const [tagFilter, setTagFilter] = useState('ALL');
+  const [knownTags, setKnownTags] = useState<string[]>([]);
   const [sortBy, setSortBy] = useState<'createdAt' | 'dueDate' | 'priority'>('createdAt');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
@@ -52,20 +66,41 @@ export function TasksPage() {
   const loadData = useCallback(async () => {
     if (!activeWorkspaceId) return;
     try {
+      const effectiveStatus =
+        quickFilter === 'COMPLETED'
+          ? 'DONE'
+          : quickFilter === 'ARCHIVED'
+          ? 'ALL'
+          : statusFilter;
+      const due =
+        quickFilter === 'TODAY'
+          ? 'today'
+          : quickFilter === 'UPCOMING'
+          ? 'upcoming'
+          : quickFilter === 'OVERDUE'
+          ? 'overdue'
+          : undefined;
+
       const [tasksRes, projectsRes] = await Promise.all([
         api.getTasks({
           workspaceId: activeWorkspaceId,
-          status: statusFilter,
+          status: effectiveStatus,
           priority: priorityFilter,
           projectId: projectFilter,
           search,
           sortBy,
           sortDir,
+          due,
+          tag: tagFilter,
+          archived: quickFilter === 'ARCHIVED',
         }),
         api.getProjects(activeWorkspaceId),
       ]);
       setTasks(tasksRes.tasks);
       setProjects(projectsRes.projects);
+      setKnownTags((prev) =>
+        Array.from(new Set([...prev, ...tasksRes.tasks.flatMap((t) => t.tags)])).sort()
+      );
       setSelectedIds((prev) =>
         prev.filter((id) => tasksRes.tasks.some((t) => t.id === id))
       );
@@ -79,6 +114,8 @@ export function TasksPage() {
     statusFilter,
     priorityFilter,
     projectFilter,
+    quickFilter,
+    tagFilter,
     search,
     sortBy,
     sortDir,
@@ -225,6 +262,33 @@ export function TasksPage() {
         </div>
       </div>
 
+      {/* Quick Filters */}
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Task filters">
+        {QUICK_FILTERS.map((filter) => {
+          const active = quickFilter === filter.id;
+          return (
+            <button
+              key={filter.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => {
+                setQuickFilter(filter.id);
+                if (filter.id === 'COMPLETED' || filter.id === 'ARCHIVED') {
+                  setStatusFilter('ALL');
+                }
+              }}
+              className={`px-3 py-1.5 rounded-full border text-xs font-medium transition-colors ${
+                active
+                  ? 'bg-accent-soft text-accent border-accent/40'
+                  : 'bg-surface text-text-secondary border-border hover:text-text-primary hover:bg-hover'
+              }`}
+            >
+              {filter.label}
+            </button>
+          );
+        })}
+      </div>
+
       {/* Filters Toolbar */}
       <div className="rounded-xl bg-surface border border-border p-3 flex flex-wrap items-center gap-2.5">
         <div className="relative flex-1 min-w-[200px]">
@@ -277,6 +341,20 @@ export function TasksPage() {
           {projects.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Filter by label"
+          value={tagFilter}
+          onChange={(e) => setTagFilter(e.target.value)}
+          className="h-8 px-2.5 rounded-lg bg-elevated border border-border text-xs text-text-primary focus:border-accent focus:outline-none"
+        >
+          <option value="ALL">All labels</option>
+          {knownTags.map((tag) => (
+            <option key={tag} value={tag}>
+              #{tag}
             </option>
           ))}
         </select>
@@ -372,8 +450,12 @@ export function TasksPage() {
       {tasks.length === 0 && view !== 'kanban' ? (
         <EmptyState
           icon={CheckSquare}
-          title="No tasks found"
-          description="Create a new task or adjust your filters to see matching tasks."
+          title={quickFilter === 'ARCHIVED' ? 'No archived tasks' : 'No tasks found'}
+          description={
+            quickFilter === 'ARCHIVED'
+              ? 'Archived tasks are hidden from your active lists but never deleted. Archive a task from its edit dialog to see it here.'
+              : 'Create a new task or adjust your filters to see matching tasks.'
+          }
           action={
             <Button
               variant="primary"

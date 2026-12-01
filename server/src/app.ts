@@ -12,6 +12,7 @@ import { createDashboardRouter } from './routes/dashboard.js';
 import { createDataRouter } from './routes/data.js';
 import { createEventsRouter } from './routes/events.js';
 import { createNotesRouter } from './routes/notes.js';
+import { createNotificationsRouter } from './routes/notifications.js';
 import { createProfileRouter } from './routes/profile.js';
 import { createProjectsRouter } from './routes/projects.js';
 import { createSearchRouter } from './routes/search.js';
@@ -26,7 +27,25 @@ export function createApp(client: PrismaClient = defaultPrisma) {
       contentSecurityPolicy: false,
     })
   );
-  app.use(cors());
+  // The Vite dev server is the only cross-origin consumer. In production the
+  // built frontend is served by this same server, so no CORS is required.
+  const allowedOrigins = (
+    process.env.CORS_ORIGIN ?? 'http://localhost:5173,http://127.0.0.1:5173'
+  )
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  app.use(
+    cors({
+      origin(origin, callback) {
+        if (!origin || allowedOrigins.includes(origin)) {
+          callback(null, true);
+          return;
+        }
+        callback(null, false);
+      },
+    })
+  );
   app.use(express.json({ limit: '5mb' }));
 
   app.get('/api/health', (_req, res) => {
@@ -40,6 +59,7 @@ export function createApp(client: PrismaClient = defaultPrisma) {
   app.use('/api/projects', createProjectsRouter(client));
   app.use('/api/tasks', createTasksRouter(client));
   app.use('/api/notes', createNotesRouter(client));
+  app.use('/api/notifications', createNotificationsRouter(client));
   app.use('/api/events', createEventsRouter(client));
   app.use('/api/analytics', createAnalyticsRouter(client));
   app.use('/api/search', createSearchRouter(client));

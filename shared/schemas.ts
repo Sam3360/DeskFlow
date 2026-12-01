@@ -19,6 +19,8 @@ export const ProjectStatusEnum = z.enum([
 
 export const ThemeEnum = z.enum(['dark', 'light', 'system']);
 export const TaskViewEnum = z.enum(['list', 'grid', 'kanban']);
+export const RecurrenceEnum = z.enum(['NONE', 'DAILY', 'WEEKLY', 'MONTHLY']);
+export const DateFormatEnum = z.enum(['MMM_D', 'D_MMM', 'ISO', 'WEEKDAY']);
 
 const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
 const timeRegex = /^\d{2}:\d{2}$/;
@@ -47,6 +49,7 @@ export const createTaskSchema = z.object({
   dueTime: optionalTimeString,
   tags: z.array(z.string().trim().min(1).max(32)).max(15).optional().default([]),
   position: z.number().int().min(0).optional(),
+  recurrence: RecurrenceEnum.optional().default('NONE'),
   subtasks: z
     .array(
       z.object({
@@ -68,6 +71,8 @@ export const updateTaskSchema = z.object({
   dueTime: optionalTimeString,
   tags: z.array(z.string().trim().min(1).max(32)).max(15).optional(),
   position: z.number().int().min(0).optional(),
+  recurrence: RecurrenceEnum.optional(),
+  archived: z.boolean().optional(),
 });
 
 export const bulkUpdateTasksSchema = z.object({
@@ -147,6 +152,11 @@ export const updateProfileSchema = z.object({
   theme: ThemeEnum.optional(),
   accentColor: z.string().regex(hexColorRegex).optional(),
   sidebarCollapsed: z.boolean().optional(),
+  dateFormat: DateFormatEnum.optional(),
+  defaultTaskPriority: TaskPriorityEnum.optional(),
+  notificationsEnabled: z.boolean().optional(),
+  notifyDueSoon: z.boolean().optional(),
+  notifyOverdue: z.boolean().optional(),
   onboardingCompleted: z.boolean().optional(),
   onboardingDismissed: z.boolean().optional(),
   activeWorkspaceId: z.string().min(1).nullable().optional(),
@@ -175,6 +185,11 @@ export const backupPayloadSchema = z.object({
     theme: ThemeEnum,
     accentColor: z.string().regex(hexColorRegex),
     sidebarCollapsed: z.boolean(),
+    dateFormat: DateFormatEnum.optional(),
+    defaultTaskPriority: TaskPriorityEnum.optional(),
+    notificationsEnabled: z.boolean().optional(),
+    notifyDueSoon: z.boolean().optional(),
+    notifyOverdue: z.boolean().optional(),
   }),
   workspace: z.object({
     name: z.string().min(1),
@@ -211,6 +226,7 @@ export const backupPayloadSchema = z.object({
       dueTime: z.string().regex(timeRegex).nullable(),
       tags: z.array(z.string()),
       position: z.number().int().min(0),
+      recurrence: RecurrenceEnum.optional().default('NONE'),
       completedAt: z.string().nullable(),
       isSample: z.boolean().optional().default(false),
       createdAt: z.string().optional(),

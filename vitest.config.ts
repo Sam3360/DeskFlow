@@ -23,5 +23,11 @@ export default defineConfig({
       'client/**/*.test.{ts,tsx}',
     ],
     fileParallelism: false,
+    // A single forked process avoids intermittent worker crashes when Prisma
+    // opens SQLite connections repeatedly during the API suite.
+    pool: 'forks',
+    poolOptions: {
+      forks: { singleFork: true },
+    },
   },
 });

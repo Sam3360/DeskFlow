@@ -1,6 +1,7 @@
 import { useLocation } from 'react-router-dom';
 import { Menu, Moon, Plus, Search, Sun } from 'lucide-react';
 import { useDeskflow } from '@/context/DeskflowContext';
+import { NotificationPanel } from '@/components/notifications/NotificationPanel';
 import { Button } from '@/components/ui/Button';
 
 const ROUTE_TITLES: Array<{ prefix: string; title: string }> = [
@@ -77,6 +78,8 @@ export function TopBar() {
             Ctrl+K
           </kbd>
         </button>
+
+        <NotificationPanel />
 
         <Button
           variant="primary"

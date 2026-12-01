@@ -34,7 +34,7 @@ export function createProjectsRouter(client: PrismaClient) {
           ...(status ? { status } : {}),
         },
         include: {
-          tasks: { select: { status: true } },
+          tasks: { select: { status: true, archived: true } },
         },
         orderBy: { createdAt: 'desc' },
       });
@@ -51,6 +51,7 @@ export function createProjectsRouter(client: PrismaClient) {
         where: { id },
         include: {
           tasks: {
+            where: { archived: false },
             include: { project: true, subtasks: true },
             orderBy: [{ status: 'asc' }, { position: 'asc' }, { createdAt: 'desc' }],
           },
@@ -91,7 +92,7 @@ export function createProjectsRouter(client: PrismaClient) {
           startDate: input.startDate ?? null,
           targetDate: input.targetDate ?? null,
         },
-        include: { tasks: { select: { status: true } } },
+        include: { tasks: { select: { status: true, archived: true } } },
       });
 
       await logActivity(client, {
@@ -122,7 +123,7 @@ export function createProjectsRouter(client: PrismaClient) {
       const updated = await client.project.update({
         where: { id: existing.id },
         data,
-        include: { tasks: { select: { status: true } } },
+        include: { tasks: { select: { status: true, archived: true } } },
       });
 
       const action =

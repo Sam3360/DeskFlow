@@ -29,17 +29,17 @@ export function createSearchRouter(client: PrismaClient) {
 
       const [tasks, projects, notes, events] = await Promise.all([
         client.task.findMany({
-          where: { workspaceId },
+          where: { workspaceId, archived: false },
           include: { project: true, subtasks: true },
           orderBy: { updatedAt: 'desc' },
         }),
         client.project.findMany({
           where: { workspaceId },
-          include: { tasks: { select: { status: true } } },
+          include: { tasks: { select: { status: true, archived: true } } },
           orderBy: { updatedAt: 'desc' },
         }),
         client.note.findMany({
-          where: { workspaceId },
+          where: { workspaceId, archived: false },
           include: { project: true },
           orderBy: { updatedAt: 'desc' },
         }),
