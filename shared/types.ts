@@ -7,6 +7,33 @@ export type RecurrenceRule = 'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY';
 export type NotificationType = 'DUE_SOON' | 'OVERDUE' | 'REMINDER';
 export type ActivityEntityType = 'TASK' | 'PROJECT' | 'NOTE' | 'EVENT' | 'WORKSPACE';
 export type ActivityAction = 'CREATED' | 'UPDATED' | 'COMPLETED' | 'REOPENED' | 'DELETED' | 'ARCHIVED';
+export type ImportMode = 'replace' | 'merge';
+export type CsvEntity = 'tasks' | 'projects' | 'notes' | 'events';
+
+export interface ImportCounts {
+  projects: number;
+  noteFolders: number;
+  tasks: number;
+  notes: number;
+  events: number;
+}
+
+export interface ImportPreview {
+  mode: ImportMode;
+  replacesExisting: boolean;
+  wouldImport: ImportCounts;
+  skipped: ImportCounts;
+  unlinkedReferences: number;
+  warnings: string[];
+}
+
+export interface ImportResult {
+  imported: boolean;
+  mode: ImportMode;
+  counts: ImportCounts;
+  skipped: ImportCounts;
+  unlinkedReferences: number;
+}
 
 export interface UserProfile {
   id: string;

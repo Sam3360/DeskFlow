@@ -3,7 +3,11 @@ import type {
   AppNotification,
   BackupPayload,
   CalendarEvent,
+  CsvEntity,
   DashboardData,
+  ImportMode,
+  ImportPreview,
+  ImportResult,
   Note,
   NoteFolder,
   NotificationFeed,
@@ -51,6 +55,23 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   }
 
   return (await res.json()) as T;
+}
+
+async function requestText(url: string): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) {
+    let message = `Request failed (${res.status})`;
+    let code = 'API_ERROR';
+    try {
+      const body = await res.json();
+      if (body?.error?.message) message = body.error.message;
+      if (body?.error?.code) code = body.error.code;
+    } catch {
+      // ignore non-json error bodies
+    }
+    throw new ApiError(res.status, code, message);
+  }
+  return res.text();
 }
 
 function qs(params: Record<string, string | boolean | undefined | null>) {
@@ -269,15 +290,27 @@ export const api = {
   exportData: (workspaceId: string) =>
     request<BackupPayload>(`/api/data/export${qs({ workspaceId })}`),
 
-  importData: (workspaceId: string, payload: unknown) =>
-    request<{
-      imported: boolean;
-      counts: { projects: number; tasks: number; notes: number; events: number };
-      unlinkedReferences: number;
-    }>(`/api/data/import${qs({ workspaceId })}`, {
+  importData: (
+    workspaceId: string,
+    payload: unknown,
+    mode: ImportMode = 'replace'
+  ) =>
+    request<ImportResult>(`/api/data/import${qs({ workspaceId, mode })}`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  previewImport: (workspaceId: string, payload: unknown, mode: ImportMode) =>
+    request<ImportPreview>(
+      `/api/data/import/preview${qs({ workspaceId, mode })}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  exportCsv: (workspaceId: string, entity: CsvEntity) =>
+    requestText(`/api/data/export/csv${qs({ workspaceId, entity })}`),
 
   // Notifications
   getNotifications: (workspaceId: string) =>

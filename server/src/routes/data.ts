@@ -1,16 +1,41 @@
 import { Router } from 'express';
 import type { PrismaClient } from '@prisma/client';
 import { backupPayloadSchema } from '../../../shared/schemas.js';
-import type { BackupPayload } from '../../../shared/types.js';
+import { todayStr } from '../../../shared/dates.js';
+import type {
+  BackupPayload,
+  CsvEntity,
+  ImportCounts,
+  ImportMode,
+} from '../../../shared/types.js';
 import { ensureInitialized, resolveWorkspaceId } from '../db.js';
 import { logActivity } from '../lib/activity.js';
+import { toCsv } from '../lib/csv.js';
 import { AppError, asyncHandler } from '../lib/errors.js';
+import {
+  buildExistingIndex,
+  buildImportPlan,
+  emptyCounts,
+  planImportCounts,
+} from '../lib/importPlan.js';
 import {
   serializeEvent,
   serializeNote,
   serializeProject,
   serializeTask,
 } from '../lib/serializers.js';
+
+const CSV_ENTITIES: CsvEntity[] = ['tasks', 'projects', 'notes', 'events'];
+
+function parseImportMode(raw: unknown): ImportMode {
+  if (raw === undefined || raw === 'replace') return 'replace';
+  if (raw === 'merge') return 'merge';
+  throw new AppError(
+    400,
+    'INVALID_IMPORT_MODE',
+    'Import mode must be "replace" or "merge"'
+  );
+}
 
 export function createDataRouter(client: PrismaClient) {
   const router = Router();
@@ -69,7 +94,8 @@ export function createDataRouter(client: PrismaClient) {
           description: workspace.description,
           icon: workspace.icon,
           color: workspace.color,
-          defaultTaskView: workspace.defaultTaskView as BackupPayload['workspace']['defaultTaskView'],
+          defaultTaskView:
+            workspace.defaultTaskView as BackupPayload['workspace']['defaultTaskView'],
           weekStartsOn: workspace.weekStartsOn,
         },
         projects: projects.map(serializeProject).map((p) => ({
@@ -148,16 +174,240 @@ export function createDataRouter(client: PrismaClient) {
     })
   );
 
+  /**
+   * Spreadsheet-friendly export. The JSON backup stays the lossless format;
+   * CSV is a readable copy of one record type at a time.
+   */
+  router.get(
+    '/export/csv',
+    asyncHandler(async (req, res) => {
+      const entity = req.query.entity;
+      if (typeof entity !== 'string' || !CSV_ENTITIES.includes(entity as CsvEntity)) {
+        throw new AppError(
+          400,
+          'INVALID_EXPORT_ENTITY',
+          'Entity must be one of: tasks, projects, notes, events'
+        );
+      }
+      const kind = entity as CsvEntity;
+
+      const workspaceId = await resolveWorkspaceId(
+        client,
+        typeof req.query.workspaceId === 'string' ? req.query.workspaceId : null
+      );
+      const workspace = await client.workspace.findUnique({
+        where: { id: workspaceId },
+      });
+      if (!workspace) {
+        throw new AppError(404, 'WORKSPACE_NOT_FOUND', 'Workspace not found');
+      }
+
+      let csv = '';
+
+      if (kind === 'tasks') {
+        const tasks = await client.task.findMany({
+          where: { workspaceId },
+          include: { project: true, subtasks: true },
+          orderBy: [{ position: 'asc' }, { createdAt: 'desc' }],
+        });
+        csv = toCsv(
+          [
+            'Title',
+            'Status',
+            'Priority',
+            'Project',
+            'Due Date',
+            'Due Time',
+            'Labels',
+            'Recurrence',
+            'Archived',
+            'Completed At',
+            'Description',
+            'Created At',
+            'Updated At',
+            'ID',
+          ],
+          tasks.map((task) => {
+            const t = serializeTask(task);
+            return [
+              t.title,
+              t.status,
+              t.priority,
+              t.project?.name ?? '',
+              t.dueDate,
+              t.dueTime,
+              t.tags.join('; '),
+              t.recurrence,
+              t.archived ? 'yes' : 'no',
+              t.completedAt,
+              t.description,
+              t.createdAt,
+              t.updatedAt,
+              t.id,
+            ];
+          })
+        );
+      } else if (kind === 'projects') {
+        const projects = await client.project.findMany({
+          where: { workspaceId },
+          include: { tasks: { select: { status: true, archived: true } } },
+          orderBy: { createdAt: 'asc' },
+        });
+        csv = toCsv(
+          [
+            'Name',
+            'Status',
+            'Progress',
+            'Total Tasks',
+            'Completed Tasks',
+            'Start Date',
+            'Target Date',
+            'Description',
+            'Created At',
+            'ID',
+          ],
+          projects.map((project) => {
+            const p = serializeProject(project);
+            return [
+              p.name,
+              p.status,
+              `${p.progress}%`,
+              p.taskCount,
+              p.completedTaskCount,
+              p.startDate,
+              p.targetDate,
+              p.description,
+              p.createdAt,
+              p.id,
+            ];
+          })
+        );
+      } else if (kind === 'notes') {
+        const [notes, folders] = await Promise.all([
+          client.note.findMany({
+            where: { workspaceId },
+            include: { project: true },
+            orderBy: { updatedAt: 'desc' },
+          }),
+          client.noteFolder.findMany({
+            where: { workspaceId },
+            select: { id: true, name: true },
+          }),
+        ]);
+        const folderNames = new Map(folders.map((f) => [f.id, f.name]));
+        csv = toCsv(
+          [
+            'Title',
+            'Folder',
+            'Project',
+            'Labels',
+            'Pinned',
+            'Archived',
+            'Content',
+            'Created At',
+            'Updated At',
+            'ID',
+          ],
+          notes.map((note) => {
+            const n = serializeNote(note);
+            return [
+              n.title,
+              n.folderId ? folderNames.get(n.folderId) ?? '' : '',
+              n.project?.name ?? '',
+              n.tags.join('; '),
+              n.pinned ? 'yes' : 'no',
+              n.archived ? 'yes' : 'no',
+              n.plainText,
+              n.createdAt,
+              n.updatedAt,
+              n.id,
+            ];
+          })
+        );
+      } else {
+        const events = await client.calendarEvent.findMany({
+          where: { workspaceId },
+          include: { project: true },
+          orderBy: [{ date: 'asc' }, { startTime: 'asc' }],
+        });
+        csv = toCsv(
+          [
+            'Title',
+            'Date',
+            'Start',
+            'End',
+            'All Day',
+            'Location',
+            'Project',
+            'Description',
+            'Created At',
+            'ID',
+          ],
+          events.map((event) => {
+            const e = serializeEvent(event);
+            return [
+              e.title,
+              e.date,
+              e.startTime,
+              e.endTime,
+              e.allDay ? 'yes' : 'no',
+              e.location,
+              e.project?.name ?? '',
+              e.description,
+              e.createdAt,
+              e.id,
+            ];
+          })
+        );
+      }
+
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="deskflow-${kind}-${todayStr()}.csv"`
+      );
+      res.send(csv);
+    })
+  );
+
+  /** Dry run: reports exactly what an import would add or skip. */
+  router.post(
+    '/import/preview',
+    asyncHandler(async (req, res) => {
+      const payload = backupPayloadSchema.parse(req.body);
+      const mode = parseImportMode(req.query.mode);
+      const workspaceId = await resolveWorkspaceId(
+        client,
+        typeof req.query.workspaceId === 'string' ? req.query.workspaceId : null
+      );
+
+      const existing = await buildExistingIndex(client, workspaceId);
+      const plan = buildImportPlan(payload, existing, mode);
+
+      res.json({
+        mode,
+        replacesExisting: mode === 'replace',
+        wouldImport: planImportCounts(plan),
+        skipped: plan.skipped,
+        unlinkedReferences: plan.unlinkedReferences,
+        warnings: plan.warnings,
+      });
+    })
+  );
+
   router.post(
     '/import',
     asyncHandler(async (req, res) => {
       const payload = backupPayloadSchema.parse(req.body);
+      const mode = parseImportMode(req.query.mode);
       const { profile } = await ensureInitialized(client);
       const workspaceId = await resolveWorkspaceId(
         client,
         typeof req.query.workspaceId === 'string' ? req.query.workspaceId : null
       );
 
+      let counts: ImportCounts = emptyCounts();
+      let skipped: ImportCounts = emptyCounts();
       let unlinkedReferences = 0;
 
       // Backups created before the placeholder-identity fix can still contain the
@@ -172,58 +422,74 @@ export function createDataRouter(client: PrismaClient) {
       }
 
       await client.$transaction(async (tx) => {
-        await tx.userProfile.update({
-          where: { id: profile.id },
-          data: restoredProfile,
-        });
+        const existing = await buildExistingIndex(tx, workspaceId);
+        const plan = buildImportPlan(payload, existing, mode);
+        counts = planImportCounts(plan);
+        skipped = plan.skipped;
+        unlinkedReferences = plan.unlinkedReferences;
 
-        await tx.workspace.update({
-          where: { id: workspaceId },
-          data: payload.workspace,
-        });
+        if (mode === 'replace') {
+          await tx.userProfile.update({
+            where: { id: profile.id },
+            data: restoredProfile,
+          });
 
-        // Clear existing workspace records safely inside the transaction
-        await tx.task.deleteMany({ where: { workspaceId } });
-        await tx.note.deleteMany({ where: { workspaceId } });
-        await tx.noteFolder.deleteMany({ where: { workspaceId } });
-        await tx.calendarEvent.deleteMany({ where: { workspaceId } });
-        await tx.project.deleteMany({ where: { workspaceId } });
-        await tx.activityLog.deleteMany({ where: { workspaceId } });
-        await tx.notification.deleteMany({ where: { workspaceId } });
+          await tx.workspace.update({
+            where: { id: workspaceId },
+            data: payload.workspace,
+          });
 
-        // Re-map old IDs to fresh CUIDs to avoid cross-workspace primary key collisions
+          // Clear existing workspace records safely inside the transaction
+          await tx.task.deleteMany({ where: { workspaceId } });
+          await tx.note.deleteMany({ where: { workspaceId } });
+          await tx.noteFolder.deleteMany({ where: { workspaceId } });
+          await tx.calendarEvent.deleteMany({ where: { workspaceId } });
+          await tx.project.deleteMany({ where: { workspaceId } });
+          await tx.activityLog.deleteMany({ where: { workspaceId } });
+          await tx.notification.deleteMany({ where: { workspaceId } });
+        }
+
+        // Re-map old ids to fresh CUIDs. In merge mode a matching name reuses the
+        // existing record instead of creating a second one.
         const projectIdMap = new Map<string, string>();
-        for (const p of payload.projects) {
+        for (const { item, existingId } of plan.projects) {
+          if (existingId) {
+            projectIdMap.set(item.id, existingId);
+            continue;
+          }
           const created = await tx.project.create({
             data: {
               workspaceId,
-              name: p.name,
-              description: p.description,
-              color: p.color,
-              icon: p.icon,
-              status: p.status,
-              startDate: p.startDate,
-              targetDate: p.targetDate,
-              isSample: p.isSample,
+              name: item.name,
+              description: item.description,
+              color: item.color,
+              icon: item.icon,
+              status: item.status,
+              startDate: item.startDate,
+              targetDate: item.targetDate,
+              isSample: item.isSample,
             },
           });
-          projectIdMap.set(p.id, created.id);
+          projectIdMap.set(item.id, created.id);
         }
 
         const folderIdMap = new Map<string, string>();
-        for (const f of payload.noteFolders) {
+        for (const { item, existingId } of plan.folders) {
+          if (existingId) {
+            folderIdMap.set(item.id, existingId);
+            continue;
+          }
           const created = await tx.noteFolder.create({
             data: {
               workspaceId,
-              name: f.name,
-              color: f.color,
+              name: item.name,
+              color: item.color,
             },
           });
-          folderIdMap.set(f.id, created.id);
+          folderIdMap.set(item.id, created.id);
         }
 
-        for (const t of payload.tasks) {
-          if (t.projectId && !projectIdMap.has(t.projectId)) unlinkedReferences += 1;
+        for (const t of plan.tasks) {
           await tx.task.create({
             data: {
               workspaceId,
@@ -252,9 +518,7 @@ export function createDataRouter(client: PrismaClient) {
           });
         }
 
-        for (const n of payload.notes) {
-          if (n.folderId && !folderIdMap.has(n.folderId)) unlinkedReferences += 1;
-          if (n.projectId && !projectIdMap.has(n.projectId)) unlinkedReferences += 1;
+        for (const n of plan.notes) {
           await tx.note.create({
             data: {
               workspaceId,
@@ -271,8 +535,7 @@ export function createDataRouter(client: PrismaClient) {
           });
         }
 
-        for (const e of payload.events) {
-          if (e.projectId && !projectIdMap.has(e.projectId)) unlinkedReferences += 1;
+        for (const e of plan.events) {
           await tx.calendarEvent.create({
             data: {
               workspaceId,
@@ -296,17 +559,17 @@ export function createDataRouter(client: PrismaClient) {
         entityType: 'WORKSPACE',
         entityId: workspaceId,
         action: 'UPDATED',
-        title: 'Restored workspace from JSON backup',
+        title:
+          mode === 'merge'
+            ? 'Merged workspace from JSON backup'
+            : 'Restored workspace from JSON backup',
       });
 
       res.json({
         imported: true,
-        counts: {
-          projects: payload.projects.length,
-          tasks: payload.tasks.length,
-          notes: payload.notes.length,
-          events: payload.events.length,
-        },
+        mode,
+        counts,
+        skipped,
         unlinkedReferences,
       });
     })

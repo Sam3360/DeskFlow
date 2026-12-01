@@ -71,7 +71,7 @@ Deskflow is a local-first personal productivity and workspace management app. It
 - Dark, light, and system themes with accent colours and compact sidebar
 - Date format, default task priority, week start, and default task view — all applied in the UI
 - Notification preferences
-- Multiple workspaces, account/profile editing
+- First-run onboarding that asks for your own name and an optional email, plus account/profile editing
 - Full-workspace JSON export and validated restore with a confirmation preview
 - Sample data can be loaded and removed independently of user-created items
 
@@ -134,7 +134,7 @@ For schema changes during development:
 npm run db:migrate:dev
 ```
 
-The first API request initialises a single profile and workspace automatically. No seed step is required; optional sample data can be loaded from Settings → Data & Backup.
+The first API request creates a workspace and an empty local profile. First-run onboarding then asks for your name (and an optional email) and stores it only in your SQLite database — Deskflow never seeds a placeholder identity. No seed step is required; optional sample data can be loaded from Settings → Data & Backup.
 
 ## Development
 
@@ -189,7 +189,7 @@ The application is **not** a static site: GitHub Pages or similar static hosts c
 npm test
 ```
 
-The suite covers shared date/recurrence/validation logic, API integration (validation, CRUD, recurrence, archiving, notifications, analytics, import/export), and UI flows (task creation, filters/preferences, Kanban, search, settings, notifications, dashboard).
+The suite covers shared date/recurrence/validation logic, API integration (validation, CRUD, profile identity, recurrence, archiving, Kanban ordering, notifications, analytics, import/export), and UI flows (onboarding identity, task creation, filters/preferences, Kanban ordering, search, settings, notifications, dashboard).
 
 ## Project Structure
 

@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   Bell,
   Database,
   Download,
+  FileSpreadsheet,
   Monitor,
   Moon,
   Palette,
@@ -19,6 +21,10 @@ import { backupPayloadSchema } from '@shared/schemas';
 import { DATE_FORMAT_OPTIONS, todayStr } from '@shared/dates';
 import type {
   BackupPayload,
+  CsvEntity,
+  ImportCounts,
+  ImportMode,
+  ImportPreview,
   TaskPriority,
   TaskViewMode,
   ThemePreference,
@@ -28,8 +34,41 @@ import { ACCENT_COLORS, TASK_PRIORITY_META } from '@/lib/constants';
 import { useDeskflow } from '@/context/DeskflowContext';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Modal } from '@/components/ui/Modal';
 
 type SettingsTab = 'appearance' | 'workspace' | 'notifications' | 'account' | 'data';
+
+const CSV_ENTITY_LABELS: Record<CsvEntity, string> = {
+  tasks: 'Tasks',
+  projects: 'Projects',
+  notes: 'Notes',
+  events: 'Calendar',
+};
+
+function importSummary(counts: ImportCounts) {
+  return `${counts.projects} project(s), ${counts.noteFolders} folder(s), ${counts.tasks} task(s), ${counts.notes} note(s), ${counts.events} event(s)`;
+}
+
+function skippedTotal(counts: ImportCounts) {
+  return (
+    counts.projects +
+    counts.noteFolders +
+    counts.tasks +
+    counts.notes +
+    counts.events
+  );
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
 
 function SettingToggle({
   label,
@@ -110,7 +149,11 @@ export function SettingsPage() {
   const [clearSampleConfirm, setClearSampleConfirm] = useState(false);
   const [notificationBusy, setNotificationBusy] = useState(false);
   const [pendingImport, setPendingImport] = useState<BackupPayload | null>(null);
+  const [importPreview, setImportPreview] = useState<ImportPreview | null>(null);
+  const [importMode, setImportMode] = useState<ImportMode>('merge');
+  const [replaceConfirmed, setReplaceConfirmed] = useState(false);
   const [importError, setImportError] = useState('');
+  const [csvBusy, setCsvBusy] = useState<CsvEntity | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -130,6 +173,33 @@ export function SettingsPage() {
       setWsWeekStartsOn(activeWorkspace.weekStartsOn);
     }
   }, [activeWorkspace]);
+
+  // A preview is always computed server-side from the same plan the import
+  // applies, so the summary and the result cannot disagree.
+  useEffect(() => {
+    if (!pendingImport) {
+      setImportPreview(null);
+      return;
+    }
+    let cancelled = false;
+    setImportPreview(null);
+    api
+      .previewImport(activeWorkspaceId, pendingImport, importMode)
+      .then((preview) => {
+        if (!cancelled) setImportPreview(preview);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          notify(
+            'error',
+            err instanceof Error ? err.message : 'Could not preview this backup'
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingImport, importMode, activeWorkspaceId, notify]);
 
   const selectTab = (next: SettingsTab) => {
     setTab(next);
@@ -211,22 +281,31 @@ export function SettingsPage() {
     setBusy(true);
     try {
       const payload = await api.exportData(activeWorkspaceId);
-      const blob = new Blob([JSON.stringify(payload, null, 2)], {
-        type: 'application/json',
-      });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `deskflow-backup-${todayStr()}.json`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
+      downloadBlob(
+        new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }),
+        `deskflow-backup-${todayStr()}.json`
+      );
       notify('success', 'JSON backup exported');
     } catch {
       notify('error', 'Failed to export workspace data');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleExportCsv = async (entity: CsvEntity) => {
+    setCsvBusy(entity);
+    try {
+      const csv = await api.exportCsv(activeWorkspaceId, entity);
+      downloadBlob(
+        new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+        `deskflow-${entity}-${todayStr()}.csv`
+      );
+      notify('success', `${CSV_ENTITY_LABELS[entity]} CSV exported`);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Failed to export CSV');
+    } finally {
+      setCsvBusy(null);
     }
   };
 
@@ -259,6 +338,9 @@ export function SettingsPage() {
         return;
       }
       setPendingImport(parsed.data as BackupPayload);
+      setImportMode('merge');
+      setReplaceConfirmed(false);
+      setImportPreview(null);
     } catch {
       setImportError('Could not parse JSON file. Ensure it is a valid Deskflow backup.');
     } finally {
@@ -270,13 +352,18 @@ export function SettingsPage() {
     if (!pendingImport) return;
     setBusy(true);
     try {
-      const res = await api.importData(activeWorkspaceId, pendingImport);
+      const res = await api.importData(activeWorkspaceId, pendingImport, importMode);
+      const skipped = skippedTotal(res.skipped);
       setPendingImport(null);
+      setImportPreview(null);
+      setReplaceConfirmed(false);
       await refreshBootstrap();
       bumpDataVersion();
       notify(
         'success',
-        `Restored ${res.counts.projects} projects, ${res.counts.tasks} tasks, ${res.counts.notes} notes`
+        importMode === 'merge'
+          ? `Merged ${importSummary(res.counts)}${skipped ? `; skipped ${skipped} existing item(s)` : ''}`
+          : `Restored ${importSummary(res.counts)}`
       );
       if (res.unlinkedReferences > 0) {
         notify(

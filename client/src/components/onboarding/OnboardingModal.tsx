@@ -163,8 +163,8 @@ export function OnboardingModal() {
                 }}
                 placeholder="e.g., Sam"
                 maxLength={100}
-                required
                 autoFocus
+                aria-required="true"
                 aria-invalid={Boolean(nameError)}
                 aria-describedby={nameError ? 'onboarding-name-error' : undefined}
                 className="w-full h-9 px-3 rounded-lg bg-elevated border border-border text-sm text-text-primary focus:border-accent focus:outline-none"

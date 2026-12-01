@@ -11,6 +11,7 @@ Deskflow is a working single-user, local-first productivity app. Tasks, projects
 ### Core
 
 - [x] Single-user profile and multiple workspaces
+- [x] First-run onboarding collects your own name and optional email; no placeholder identity is seeded, and a migration clears previously seeded placeholder rows without touching edited profiles
 - [x] SQLite database with Prisma migrations
 - [x] REST API with Zod validation, consistent error payloads, and correct status codes
 - [x] Responsive application shell, navigation, and route-level code splitting
@@ -32,6 +33,7 @@ Deskflow is a working single-user, local-first productivity app. Tasks, projects
 ### Kanban
 
 - [x] Drag-and-drop across status columns with optimistic updates and rollback
+- [x] Manual ordering inside columns persisted to the database and restored after refresh/restart
 - [x] Keyboard-accessible card movement, add-in-column, edit, and delete
 
 ### Notes and Calendar
@@ -60,7 +62,6 @@ Deskflow is a working single-user, local-first productivity app. Tasks, projects
 
 ### Data and workflow
 
-- [ ] Persist manual ordering within a Kanban column (drag across columns persists today; order inside a column does not)
 - [ ] CSV export per entity (tasks, projects, notes) in addition to the full JSON backup
 - [ ] Merge-mode import with a dry-run preview instead of full-workspace replacement
 - [ ] Task dependencies and blocked-by relationships
