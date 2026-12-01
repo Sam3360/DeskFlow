@@ -1,4 +1,4 @@
-# Deskflow
+# Deskflow        [![SecretShield](https://github.com/Sam3360/DeskFlow/actions/workflows/secretshield.yml/badge.svg)](https://github.com/Sam3360/DeskFlow/actions/workflows/secretshield.yml)
 
 **Everything in its place. Everything in flow.**
 
